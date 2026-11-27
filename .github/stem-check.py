@@ -128,12 +128,14 @@ import os
 sys.path.insert(0, str(root / ".github"))
 import check_select
 def changed_files():
-    """Files differing from origin/main (committed, staged or untracked); None when unsure (git failed)."""
+    """Working-tree paths differing from origin/main plus untracked paths, or None on Git failure."""
     out = []
-    for cmd in (["diff", "--name-only", "origin/main"], ["ls-files", "--others", "--exclude-standard"]):
-        r = subprocess.run(["git", "-C", str(root)] + cmd, capture_output=True, text=True)
+    # Treat a rename as deletion plus addition so both paths select their consumers.
+    for cmd in (["diff", "--no-renames", "--name-only", "-z", "origin/main", "--"],
+                ["ls-files", "-z", "--others", "--exclude-standard"]):
+        r = subprocess.run(["git", "-C", str(root)] + cmd, capture_output=True)
         if r.returncode: return None
-        out += r.stdout.splitlines()
+        out.extend(os.fsdecode(path) for path in r.stdout.split(b"\0") if path)
     return out
 full = bool(os.environ.get("CI") or os.environ.get("STEM_CHECK_ALL"))
 selected = None if full else check_select.select(changed_files())  # None = run everything

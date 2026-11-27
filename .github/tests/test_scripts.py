@@ -683,12 +683,91 @@ class CheckSelect(unittest.TestCase):
         self.assertEqual(self.sel("scripts/tron.py"), {"test_tron.py", "test_scripts.py"})
         self.assertEqual(self.sel("scripts/retro-run.py"), {"test_retro_run.py", "test_scripts.py"})
         self.assertEqual(self.sel("docs/agent/TRON.md"), {"test_tron.py"})
-        self.assertEqual(self.sel(".claude/skills/retro/SKILL.md"), {"test_scripts.py"})
+
+    def test_shared_inputs_select_all_consumer_suites(self):
+        for path in ("scripts/session-start.sh", "scripts/githooks/pre-commit", "scripts/githooks/commit-msg"):
+            with self.subTest(path=path):
+                self.assertEqual(self.sel(path), {"test_scripts.py", "test_tron.py"})
+        for path in ("docs/agent/retro-steps.json", ".claude/skills/retro/full-stage.md"):
+            with self.subTest(path=path):
+                self.assertEqual(self.sel(path), {"test_retro_run.py"})
+        for path in (".claude/skills/retro/SKILL.md", ".claude/skills/stem-update/SKILL.md"):
+            with self.subTest(path=path):
+                self.assertEqual(self.sel(path), {"test_scripts.py", "test_retro_run.py"})
 
     def test_checker_itself_or_unknown_changed_set_runs_everything(self):
         self.assertIsNone(self.sel(".github/stem-check.py"))
         self.assertIsNone(self.sel("README.md", ".github/workflows/stem-check.yml"))
         self.assertIsNone(__import__("check_select").select(None))
+
+
+class ScopedDispatch(Sandbox):
+    """Run the checker against a changed Git checkout with fixture launch markers."""
+
+    def git(self, *args):
+        r = run(["git", *args], self.repo)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def assert_dispatch(self, expected):
+        for marker in self.dispatch.iterdir():
+            marker.unlink()
+        r = run([sys.executable, ".github/stem-check.py"], self.repo,
+                {"CI": "", "STEM_CHECK_ALL": "", "STEM_DISPATCH_LOG": str(self.dispatch)})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("stem-check: scoped run, fixture tests:", r.stdout)
+        self.assertEqual({p.read_text() for p in self.dispatch.iterdir()}, expected, r.stdout)
+
+    def test_checker_dispatches_shared_edits_renames_deletions_and_unrelated_docs(self):
+        self.repo = self.tmp / "product"
+        self.dispatch = self.tmp / "dispatch"
+        self.dispatch.mkdir()
+        cloned = run(["git", "clone", "-q", "--no-local", "--depth=1", "--no-tags", str(ROOT), str(self.repo)], self.tmp)
+        self.assertEqual(cloned.returncode, 0, cloned.stderr)
+        for path in (".github/stem-check.py", ".github/check_select.py"):
+            shutil.copy2(ROOT / path, self.repo / path)
+        for fixture in (self.repo / ".github/tests").glob("test_*.py"):
+            fixture.write_text(
+                'import os, pathlib\n'
+                'fixture = pathlib.Path(__file__).name\n'
+                'shard = os.environ["STEM_TEST_SHARD"].replace("/", "-")\n'
+                '(pathlib.Path(os.environ["STEM_DISPATCH_LOG"]) / (fixture + "-" + shard)).write_text(fixture)\n'
+            )
+        self.git("config", "diff.renames", "true")
+        self.git("add", "-A")
+        self.git("-c", f"core.hooksPath={self.tmp / 'hooks'}", "-c", "commit.gpgSign=false",
+                 "commit", "-qm", "fixture baseline")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+
+        hook = self.repo / "scripts/githooks/commit-msg"
+        original = hook.read_bytes()
+        hook.write_bytes(original + b"\n# fixture edit\n")
+        with self.subTest(operation="hook edit"):
+            self.assert_dispatch({"test_scripts.py", "test_tron.py"})
+        hook.write_bytes(original)
+
+        stage = ".claude/skills/retro/full-stage.md"
+        renamed = "docs/fixture-archive.md"
+        self.git("mv", stage, renamed)
+        with self.subTest(operation="stage rename"):
+            self.assert_dispatch({"test_retro_run.py"})
+        self.git("mv", renamed, stage)
+
+        stage_path = self.repo / stage
+        original = stage_path.read_bytes()
+        stage_path.unlink()
+        with self.subTest(operation="stage deletion"):
+            self.assert_dispatch({"test_retro_run.py"})
+        stage_path.write_bytes(original)
+
+        untracked = self.repo / ".claude/skills/retro/fixture-ä.md"
+        untracked.write_text("Untracked retro documentation.\n")
+        with self.subTest(operation="untracked path"):
+            self.assert_dispatch({"test_retro_run.py"})
+        untracked.unlink()
+
+        (self.repo / "docs/fixture-note.md").write_text("Unrelated documentation.\n")
+        with self.subTest(operation="unrelated docs"):
+            self.assert_dispatch(set())
 
 
 class RuleReach(Sandbox):
