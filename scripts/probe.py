@@ -17,11 +17,16 @@ def root():
     return pathlib.Path(r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else ".")
 
 
+def valid_source(at):
+    return isinstance(at, str) and bool(at.strip()) and at.isprintable()
+
+
 def fire(args):
     try:
         if os.environ.get("STEM_TEST") == "1" or os.environ.get("CI") or os.environ.get("STEM_TRON") == "1": return 0  # TASK-430: only user-triggered use counts
         if not args or not re.fullmatch(ID, args[0]) or "--at" not in args or args.index("--at") + 1 >= len(args): return 0
         at = args[args.index("--at") + 1][:200]
+        if not valid_source(at): return 0
         line = json.dumps({"id": args[0], "ts": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "at": at},
                           separators=(",", ":"))
         p = root() / LOG
@@ -35,10 +40,23 @@ def fire(args):
 def fired_ids(base):
     ids = set()
     try:
-        for ln in (base / LOG).read_text().splitlines():
-            try: ids.add(json.loads(ln)["id"])
-            except (ValueError, KeyError, TypeError): pass
-    except OSError: pass
+        with (base / LOG).open("rb") as log:
+            for line in log:
+                try:
+                    record = json.loads(line)
+                    if not isinstance(record, dict) or record.keys() != {"id", "ts", "at"}:
+                        continue
+                    pid, ts, at = record["id"], record["ts"], record["at"]
+                    if not isinstance(pid, str) or not re.fullmatch(ID, pid) or not valid_source(at):
+                        continue
+                    if not isinstance(ts, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", ts):
+                        continue
+                    datetime.datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ")
+                except ValueError:
+                    continue
+                ids.add(pid)
+    except OSError:
+        pass
     return ids
 
 

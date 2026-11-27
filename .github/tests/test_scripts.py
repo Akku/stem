@@ -1026,6 +1026,35 @@ class Probes(SandboxRepo):
         self.fire("TASK-1#2")
         out = r(); self.assertIn("1 open, 1 fired (TASK-1#2)", out); self.assertIn("close the AC", out)
 
+    def test_report_only_confirms_complete_probe_records(self):
+        self.probe_task(1, ["- [ ] #1 a [probe: TASK-1#1]"])
+        log_path = self.repo / "docs/agent/probes.jsonl"
+        log_path.parent.mkdir(parents=True)
+        valid = {"id": "TASK-1#1", "ts": "2026-11-12T09:41:07Z", "at": "scripts/x.sh:1"}
+        invalid = (
+            "{}", "[]", "{invalid json",
+            json.dumps({"id": "TASK-1#1"}),
+            json.dumps(dict(valid, id=["TASK-1#1"])),
+            json.dumps(dict(valid, ts="2026-02-30T09:41:07Z")),
+            json.dumps(dict(valid, ts="2026-11-12")),
+            json.dumps(dict(valid, at=" ")),
+            json.dumps(dict(valid, at="path\nmore")),
+            json.dumps(dict(valid, extra="unexpected field")),
+        )
+        for line in invalid:
+            with self.subTest(line=line):
+                log_path.write_text(line + "\n")
+                out = run(["python3", "scripts/probe.py", "report"], self.repo, self.env)
+                self.assertEqual(out.returncode, 0, out.stderr)
+                self.assertIn("1 open, 0 fired", out.stdout)
+        log_path.write_text("\n".join((*invalid, json.dumps(valid))) + "\n")
+        out = run(["python3", "scripts/probe.py", "report"], self.repo, self.env)
+        self.assertIn("0 open, 1 fired (TASK-1#1)", out.stdout)
+
+    def test_fire_ignores_empty_source(self):
+        self.assertEqual(self.fire("TASK-1#1", at=" \t ").returncode, 0)
+        self.assertEqual(self.log(), [])
+
     def test_orphans_count_commit_dates_after_marker(self):
         self.probe_task(1, ["- [ ] #1 a [probe: TASK-1#1]"], status="To Do")
         run(["git", "add", "-A"], self.repo)
@@ -1093,10 +1122,10 @@ class PreCommit(SandboxRepo):
         f.write_text("---\nid: TASK-1\nstatus: Done\n---\n\nOutcome: corrections=pending rework=pending defects=pending\n")
         r = self.commit("done with pending outcome")
         self.assertNotEqual(r.returncode, 0); self.assertIn("pending", r.stderr)
-        f.write_text("---\nid: TASK-1\nstatus: Done\n---\n\nOutcome: unknown\n")
+        f.write_text("---\nid: TASK-1\ntitle: PASS review\nstatus: Done\n---\n\nrun.sh outside PASS /tmp/log\n<!-- SECTION:NOTES:BEGIN -->\nAC#1: E1 no PASS recorded\nOutcome: unknown\n<!-- SECTION:NOTES:END -->\n")
         r = self.commit("done without verify evidence")  # TASK-312
         self.assertNotEqual(r.returncode, 0); self.assertIn("verify evidence", r.stderr)
-        f.write_text("---\nid: TASK-1\nstatus: Done\n---\n\nrun.sh tests PASS /tmp/log\nOutcome: unknown\n")
+        f.write_text("---\nid: TASK-1\nstatus: Done\n---\n\n<!-- SECTION:NOTES:BEGIN -->\nrun.sh tests PASS /tmp/log\nOutcome: unknown\n<!-- SECTION:NOTES:END -->\n")
         self.assertEqual(self.commit("done with outcome").returncode, 0)
         f.write_text("---\nid: TASK-1\nstatus: Done\n---\n\nuser-accepted: reviewed by hand\nOutcome: unknown\nmore notes\n")
         self.assertEqual(self.commit("edit a finished task").returncode, 0)
@@ -1112,10 +1141,10 @@ class PreCommit(SandboxRepo):
         d = self.repo / "backlog/tasks"; d.mkdir(parents=True, exist_ok=True)
         (self.repo / "scripts").mkdir(exist_ok=True); (self.repo / "scripts/newtool.sh").write_text("#!/bin/sh\necho x\n")
         f = d / "task-1 - x.md"
-        f.write_text("---\nid: TASK-1\nstatus: Done\n---\n\nrun.sh t PASS /tmp/l\nOutcome: unknown\nReview waived: small\n")
+        f.write_text("---\nid: TASK-1\nstatus: Done\n---\n\n<!-- SECTION:NOTES:BEGIN -->\nrun.sh t PASS /tmp/l\nOutcome: unknown\nReview waived: small\n<!-- SECTION:NOTES:END -->\n")
         r = self.commit("new script with waiver")
         self.assertNotEqual(r.returncode, 0); self.assertIn("independent review", r.stderr)
-        f.write_text("---\nid: TASK-1\nstatus: Done\n---\n\nrun.sh t PASS /tmp/l\nOutcome: unknown\nReview waived: small\nReview (independent subagent): ok\n")
+        f.write_text("---\nid: TASK-1\nstatus: Done\n---\n\n<!-- SECTION:NOTES:BEGIN -->\nrun.sh t PASS /tmp/l\nOutcome: unknown\nReview waived: small\nReview (independent subagent): ok\n<!-- SECTION:NOTES:END -->\n")
         self.assertEqual(self.commit("new script with review").returncode, 0)
 
     def test_api_key_pattern_needs_a_boundary(self):

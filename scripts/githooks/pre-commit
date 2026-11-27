@@ -51,12 +51,17 @@ if [ ${#noout[@]} -gt 0 ]; then
   exit 1
 fi
 
-# TASK-312: a task newly set to Done needs verify evidence in its notes: a line with a PASS result (e.g. 'run.sh <label> PASS <log>') or a 'user-accepted:' line.
+# TASK-312/467: read verification evidence from the staged notes section.
 noev=()
+run_pass='(scripts/)?run\.sh[[:space:]]+[^[:space:]]+[[:space:]]+PASS[[:space:]]+[^[:space:]]'
 for f in "${tasks[@]}"; do
   [ -f "$f" ] || continue
   if git diff --cached -U0 --no-color -- "$f" | grep -q -E '^\+status: Done[[:space:]]*$' \
-     && ! git show ":$f" | grep -q -E 'PASS|^[[:space:]]*user-accepted:'; then noev+=("$f"); fi
+     && ! git show ":$f" | sed -n '/^<!-- SECTION:NOTES:BEGIN -->$/,/^<!-- SECTION:NOTES:END -->$/p' \
+       | grep -q -E -e '^[[:space:]]*user-accepted:[[:space:]]*[^[:space:]]' \
+         -e "^[[:space:]]*((AC|DoD)#[0-9]+:[[:space:]]+E2[[:space:]]+|evidence:[[:space:]]+)?$run_pass"; then
+    noev+=("$f")
+  fi
 done
 if [ ${#noev[@]} -gt 0 ]; then
   echo "pre-commit: task set to Done without verify evidence (no PASS line and no 'user-accepted:' line in the notes):" >&2
