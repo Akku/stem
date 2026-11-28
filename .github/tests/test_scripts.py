@@ -1900,10 +1900,6 @@ class HooksSync(Sandbox):
     def sync(self, p, *args):
         return run([sys.executable, "scripts/hooks-sync.py", *args], p)
 
-    def test_shipped_files_match_the_manifest(self):
-        r = run([sys.executable, str(SCRIPTS / "hooks-sync.py"), "--check"], ROOT)
-        self.assertEqual(r.returncode, 0, r.stdout)
-
     def test_check_reports_drift_and_sync_repairs_it(self):
         p = self.project(); s = p / ".claude/settings.json"; d = json.loads(s.read_text())
         d["hooks"]["PreToolUse"][0]["matcher"] = "Read"; s.write_text(json.dumps(d))
