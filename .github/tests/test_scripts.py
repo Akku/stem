@@ -1154,6 +1154,12 @@ class TaskLinks(Sandbox):
         self.assertIsNone(self.hook("```", msg="f"))
         self.assertIn("[TASK-7](", self.hook("TASK-7", msg="f"))
 
+    def test_fence_markers_must_match_to_close(self):
+        self.assertIn("[TASK-7](", self.hook("```x``` then TASK-7\nTASK-7", msg="g"))  # same-line span is no fence
+        out = self.hook("~~~\n```\nTASK-7\n~~~\nTASK-7", msg="h")  # ``` inside ~~~ neither opens nor closes
+        self.assertEqual(out.count("[TASK-7]("), 1); self.assertTrue(out.endswith("[TASK-7](backlog/tasks/task-7%20-%20Seven.md)"))
+        self.assertIsNone(self.hook("````\n```\nTASK-7\n```\nTASK-7\n````", msg="i"))
+
     def test_silent_outside_a_backlog_project(self):
         shutil.rmtree(self.proj / "backlog")
         self.assertIsNone(self.hook("TASK-7"))

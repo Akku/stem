@@ -23,7 +23,7 @@ def project_name(root):
     try:
         with open(os.path.join(root, "backlog", "config.yml"), encoding="utf-8") as f: text = f.read()
     except OSError: return None, None
-    name = re.search(r'^project_name:\s*"?([^"\n]*)"?\s*$', text, re.M)
+    name = re.search(r"""^project_name:\s*["']?([^"'\n]*)["']?\s*$""", text, re.M)
     port = re.search(r"^default_port:\s*(\d+)", text, re.M)
     return (name.group(1).strip() if name else None), (int(port.group(1)) if port else None)
 
@@ -99,13 +99,22 @@ def linkify(text, root, base_fn):
     return "".join(out)
 
 
+FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})(.*)$")
+
+
 def transform(delta, root, state, base_fn=browser_base):
-    """Link IDs outside fenced code; state['fence'] carries an open fence across batches of one message."""
-    lines, out = delta.split("\n"), []
-    for line in lines:
-        if re.match(r"^\s*(```|~~~)", line):
-            state["fence"] = not state.get("fence", False); out.append(line); continue
-        out.append(line if state.get("fence") else linkify(line, root, base_fn))
+    """Link IDs outside fenced code; state['fence'] holds the open fence marker across batches of one message.
+    A fence opens on ``` or ~~~ (a backtick opener's info string has no backtick) and closes only on a line of the same
+    character, at least as long, with nothing after it."""
+    out = []
+    for line in delta.split("\n"):
+        m, fence = FENCE.match(line.rstrip("\r")), state.get("fence") or ""
+        if fence:
+            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) and not m.group(2).strip(): state["fence"] = ""
+            out.append(line); continue
+        if m and not (m.group(1)[0] == "`" and "`" in m.group(2)):
+            state["fence"] = m.group(1); out.append(line); continue
+        out.append(linkify(line, root, base_fn))
     return "\n".join(out)
 
 
@@ -115,13 +124,20 @@ def main():
     if not isinstance(delta, str) or "`" not in delta and "~~~" not in delta and not ID.search(delta): return
     root = os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd") or os.getcwd()
     if not os.path.isdir(os.path.join(root, "backlog")): return
-    state_file = os.path.join(tempfile.gettempdir(), "stem-task-links-fence-%s" % re.sub(r"\W", "", str(data.get("message_id", "x")))[:64])
-    state = {"fence": os.path.exists(state_file)}
+    mid = re.sub(r"\W", "", str(data.get("message_id") or ""))[:64]
+    state_file = os.path.join(tempfile.gettempdir(), "stem-task-links-fence-" + mid) if mid else None
+    state = {"fence": ""}
+    if state_file:
+        try:
+            with open(state_file, encoding="utf-8") as f: state["fence"] = f.read().strip()
+        except OSError: pass
     shown = transform(delta, root, state)
-    try:
-        if state["fence"]: open(state_file, "w").close()
-        elif os.path.exists(state_file): os.remove(state_file)
-    except OSError: pass
+    if state_file:
+        try:
+            if state["fence"] and not data.get("final"):
+                with open(state_file, "w", encoding="utf-8") as f: f.write(state["fence"])
+            elif os.path.exists(state_file): os.remove(state_file)
+        except OSError: pass
     if shown != delta:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "MessageDisplay", "displayContent": shown}}))
 
