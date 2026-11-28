@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fixture tests for scripts/tron.py (STEM maintenance only; run by stem-check.py or directly).
 A fake `backlog` CLI and a fake agent command stand in for the real ones; nothing calls a model."""
-import json, os, pathlib, re, shutil, subprocess, sys, tempfile, time, unittest
+import json, os, pathlib, re, select, shutil, subprocess, sys, tempfile, time, unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 TRON = ROOT / "scripts/tron.py"
@@ -77,8 +77,10 @@ if beh == "api_error":
 if beh == "api_error0":
     print(json.dumps({"is_error": True, "api_error_status": 429, "session_id": sid})); sys.exit(0)
 if beh == "hang_child":
-    import subprocess as sp
-    sp.Popen(["sh", "-c", "sleep 6; touch " + td + "/orphan"]); import time; time.sleep(14)
+    with subprocess.Popen([sys.executable, td + "/timeout-child.py"], stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL) as child:
+        child.wait(timeout=12)
+    sys.exit(1)
 if beh == "hang":
     import time; time.sleep(10)
 if beh == "crash":
@@ -346,9 +348,10 @@ class Tron(unittest.TestCase):
         (self.proj / "docs/agent/stem-config.json").write_text(json.dumps({"tron": dict(cfg, **extra)}))
         git(self.proj, "add", "-A"); git(self.proj, "commit", "-qm", "config")
 
-    def tron(self, *args):
+    def tron(self, *args, runner=TRON, timeout=None):
         env = dict(os.environ, PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}", **GIT_ENV, HOME=str(self.tmp), TRON_TEST_DIR=str(self.td))
-        return subprocess.run([sys.executable, str(TRON), *args, "--root", str(self.proj)], capture_output=True, text=True, env=env)
+        return subprocess.run([sys.executable, str(runner), *args, "--root", str(self.proj)],
+                              capture_output=True, text=True, env=env, timeout=timeout)
 
     def journal(self):
         files = list((self.proj / "docs/agent/tron").glob("run-*.json"))
@@ -975,11 +978,55 @@ class Tron(unittest.TestCase):
         self.assertIn("two sessions in a row", self.journal()["stop_reason"])
 
     def test_review_timeout_kills_children_of_the_session(self):
-        self.config({"session_timeout": 1})
+        self.config({"session_timeout": 2})
         self.behavior({"TASK-1": "hang_child"})
-        self.tron("run", "--milestone", "m-1", "--max-tasks", "1")
-        import time; time.sleep(7)
-        self.assertFalse((self.td / "orphan").exists())
+        ready = self.td / "child-ready"
+        os.mkfifo(ready)
+        stop = self.td / "stop-child"
+        (self.td / "timeout-child.py").write_text("""import os, pathlib, signal, time
+
+base = pathlib.Path(os.environ["TRON_TEST_DIR"])
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+with (base / "child-ready").open("wb", buffering=0) as pipe:
+    pipe.write(b"R")
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and not (base / "stop-child").exists():
+        time.sleep(0.02)
+""")
+        # TASK-389: model a late child that misses the first SIGKILL. Subsequent signals are real.
+        missed = self.td / "sigkill-missed"
+        runner = self.td / "timeout-runner.py"
+        runner.write_text(f"""import os, pathlib, runpy, signal, sys
+
+missed = pathlib.Path({str(missed)!r})
+killpg = os.killpg
+
+def miss_first_kill(group, sig):
+    if sig == signal.SIGKILL and not missed.exists():
+        missed.touch()
+        return
+    killpg(group, sig)
+
+os.killpg = miss_first_kill
+sys.argv[0] = {str(TRON)!r}
+runpy.run_path(sys.argv[0], run_name="__main__")
+""")
+        with os.fdopen(os.open(ready, os.O_RDONLY | os.O_NONBLOCK), "rb", buffering=0) as pipe:
+            started = False
+            try:
+                r = self.tron("run", "--milestone", "m-1", "--max-tasks", "1", runner=runner, timeout=8)
+                started = pipe.read(1) == b"R"
+                self.assertTrue(started, f"worker child never reached the readiness signal: {r.stderr}")
+                session = self.journal()["sessions"][0]
+                self.assertTrue(session["timeout"])
+                self.assertEqual(session["exit_code"], 124)
+                self.assertTrue(missed.exists(), "the first forced signal was not exercised")
+                self.assertTrue(select.select([pipe], [], [], 1)[0], "the worker child survived timeout cleanup")
+                self.assertEqual(pipe.read(1), b"", "the worker child still holds the readiness pipe")
+            finally:
+                stop.touch()
+                if started:
+                    select.select([pipe], [], [], 1)
 
     def test_review_api_error_with_exit_zero_is_retried(self):
         self.behavior({"TASK-1": ["api_error0", "ok"]})
