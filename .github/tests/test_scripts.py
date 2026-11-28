@@ -1053,6 +1053,18 @@ class SessionStart(SandboxRepo):
         self.task(5, updated="2000-01-01 10:00")  # before the commit: not counted
         self.assertIn(f"READY: TASK-1 2 of 2 Done tasks (labels=size-M) since {rev}", self.start())
 
+    def test_waiting_task_retros_since_condition(self):
+        (self.repo / "docs/agent/retros").mkdir(parents=True, exist_ok=True)
+        self.task(1, status="In Progress", extra="Wait: retros-since 2026-11-20 2 -- check AC3")
+        (self.repo / "docs/agent/retros/2026-11-20.md").write_text("r\n")  # on the date: not after
+        (self.repo / "docs/agent/retros/2026-11-22.md").write_text("r\n")
+        (self.repo / "docs/agent/retros/2026-11-22-audit.md").write_text("r\n")  # not a retro note name
+        self.assertNotIn("READY", self.start())
+        (self.repo / "docs/agent/retros/2026-11-22b.md").write_text("r\n")
+        self.assertIn("READY: TASK-1 2 of 2 retros since 2026-11-20 -> check AC3", self.start())
+        self.task(2, status="In Progress", extra="Wait: retros-since 20261120 2")
+        self.assertIn("WAIT PROBLEM: TASK-2: expected 'retros-since", self.start())
+
     def test_waiting_task_unknown_kind_is_reported_not_run(self):
         marker = self.tmp / "ran"
         self.task(1, status="In Progress", extra=f"Wait: touch {marker}\nWait: done-count-since HEAD;rm 3")

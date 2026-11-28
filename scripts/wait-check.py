@@ -5,6 +5,8 @@ A task that is not Done declares one condition per line in its file (notes), opt
       met when the machine booted after that UTC time; says whether the file survived
   Wait: done-count-since <commit> <n> [labels=a,b]
       met when <n> Done tasks (with one of the labels, if given) were updated after that commit's time
+  Wait: retros-since <YYYY-MM-DD> <n>
+      met when <n> retro notes (docs/agent/retros/YYYY-MM-DD[a-z].md) dated after that day exist
 Only these kinds exist; nothing from task text is executed. Unknown or malformed lines are reported, never run.
 Output: 'READY: TASK-x ...' per met condition, 'WAIT PROBLEM: ...' per unusable line, nothing otherwise.
 Test hook: STEM_BOOT_TIME=<epoch seconds> replaces the system boot time."""
@@ -79,6 +81,13 @@ def check(tid, args, tasks):
                 if t != tid and st == "Done" and upd > since and (want is None or want & lab)]
         if len(done) < int(args[2]): return None, None
         return f"{len(done)} of {args[2]} Done tasks{' (' + args[3] + ')' if want else ''} since {args[1]}", None
+    if kind == "retros-since":
+        if len(args) != 3 or not re.fullmatch(r"\d{4}-\d\d-\d\d", args[1]) or not args[2].isdigit():
+            return None, "expected 'retros-since <YYYY-MM-DD> <n>'"
+        notes = [f.name for f in pathlib.Path("docs/agent/retros").glob("*.md")
+                 if re.fullmatch(r"\d{4}-\d\d-\d\d[a-z]?\.md", f.name) and f.name[:10] > args[1]]
+        if len(notes) < int(args[2]): return None, None
+        return f"{len(notes)} of {args[2]} retros since {args[1]}", None
     return None, f"unknown kind '{kind}' (not run)"
 
 
