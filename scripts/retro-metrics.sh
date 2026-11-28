@@ -120,6 +120,33 @@ if [ -n "$oldest" ] && [ -n "$py" ]; then
   age=$($py -c "import datetime,sys; print((datetime.date.today()-datetime.date.fromisoformat(sys.argv[1])).days)" "${oldest%% *}" 2>/dev/null)
   echo "oldest open task: ${oldest#* }, created ${oldest%% *}${age:+ ($age days)}"
 fi
+# TASK-387: escaped defects = Done tasks whose changed files are touched again within 7 days by a fix commit (subject has "fix") of ANOTHER task; the reported defects= value above misses these.
+if [ -n "$py" ]; then
+$py - "$sincefull" <<'PY'
+import re, subprocess, sys, pathlib, datetime
+since = sys.argv[1]
+out = subprocess.run(["git", "log", "--since=" + since, "--reverse", "--name-only", "--format=@@%ct|%s"], capture_output=True, text=True).stdout
+commits = []
+for blk in out.split("@@")[1:]:
+    head, *files = blk.strip("\n").split("\n")
+    ts, subj = head.split("|", 1)
+    ids = {m.upper() for m in re.findall(r"(?i)\btask-(\d+(?:\.\d+)?)", subj)}
+    files = [f for f in files if f and not f.startswith(("backlog/", "docs/agent/retros/", "docs/agent/baselines/", "docs/agent/HANDOFF.md"))]
+    commits.append((int(ts), subj, {"TASK-" + i for i in ids}, set(files)))
+done = {m.group(1) for f in pathlib.Path("backlog/tasks").glob("*.md") for t in [f.read_text(errors="replace")]
+        if re.search(r"^status: Done", t, re.M) for m in [re.search(r"^id: (TASK-[\d.]+)", t, re.M)] if m}
+pairs = {}
+for i, (t1, s1, ids1, f1) in enumerate(commits):
+    if re.search(r"(?i)fix", s1) or not f1: continue
+    for t2, s2, ids2, f2 in commits[i + 1:]:
+        if t2 - t1 > 7 * 86400: break
+        if not re.search(r"(?i)fix", s2) or not ids2 or (ids2 & ids1) or not (f1 & f2): continue
+        for a in ids1 & done:
+            pairs.setdefault(a, set()).update(ids2)
+detail = ", ".join(f"{a} <- {'/'.join(sorted(b))}" for a, b in sorted(pairs.items()))
+print(f"escaped defects (Done tasks touched again within 7 days by a fix commit of another task): {len(pairs)}" + (f" ({detail})" if pairs else ""))
+PY
+fi
 if [ -f scripts/context-report.py ] && [ -n "$py" ]; then
   b=$($py scripts/context-report.py --since "$since" --brief 2>/dev/null | head -1)
   case "$b" in sessions=*)

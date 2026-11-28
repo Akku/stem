@@ -589,6 +589,17 @@ class RetroMetrics(SandboxRepo):
         out = run(["bash", "scripts/retro-metrics.sh", "--repo", str(other), "2000-01-01"], self.repo, self.env).stdout
         self.assertRegex(out, r"repo .*product: 1 commits, 1 handoff, 1 without task ID")
 
+    def test_escaped_defects_counts_fix_by_another_task(self):  # TASK-387
+        self.task(1); self.task(2)
+        (self.repo / "src.txt").write_text("a"); self.commit("TASK-1: add feature")
+        (self.repo / "src.txt").write_text("b"); self.commit("TASK-1: fix own typo")  # same task: not escaped
+        (self.repo / "other.txt").write_text("o"); self.commit("TASK-2: fix unrelated file")  # no shared file
+        out = run(["bash", "scripts/retro-metrics.sh", "2000-01-01"], self.repo, self.env).stdout
+        self.assertIn("within 7 days by a fix commit of another task): 0", out)
+        (self.repo / "src.txt").write_text("c"); self.commit("TASK-2: fix broken feature")
+        out = run(["bash", "scripts/retro-metrics.sh", "2000-01-01"], self.repo, self.env).stdout
+        self.assertIn("fix commit of another task): 1 (TASK-1 <- TASK-2)", out)
+
     def test_intent_line_notice_for_changed_open_tasks_only(self):  # TASK-461
         self.task(1, status="To Do", extra="<!-- SECTION:DESCRIPTION:BEGIN -->\nIntent: help colleagues find answers fast\n<!-- SECTION:DESCRIPTION:END -->")
         self.task(2, status="To Do", extra="<!-- SECTION:DESCRIPTION:BEGIN -->\nJust the what\n<!-- SECTION:DESCRIPTION:END -->")
