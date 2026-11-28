@@ -1,5 +1,5 @@
 """Maps changed files to the fixture test files stem-check must run (TASK-374). Imported by stem-check.py.
-select(changed) -> set of test file names, or None = run everything (unsure). A file in no rule (text, docs) selects no test."""
+select(changed) returns the fixture files affected by the listed paths."""
 import fnmatch
 
 ALL = ("test_scripts.py", "test_retro_run.py", "test_tron.py")
@@ -14,10 +14,9 @@ EVERYTHING = (".github/stem-check.py", ".github/check_select.py", ".github/tests
 
 
 def select(changed):
-    if changed is None: return None
     tests = set()
     for f in changed:
-        if f.startswith(EVERYTHING): return None
+        if f.startswith(EVERYTHING): return set(ALL)
         if f.startswith(TRON): tests.add("test_tron.py")
         if f.startswith(RETRO): tests.add("test_retro_run.py")
         if f.startswith(SCRIPTS): tests.add("test_scripts.py")

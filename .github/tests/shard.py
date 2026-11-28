@@ -1,6 +1,6 @@
 """Optional sharding for the fixture test files (TASK-308): STEM_TEST_SHARD=i/n runs every n-th test (0-based i), so
 stem-check.py can run shards of one file in parallel. Without the variable all tests run as with unittest.main()."""
-import os, sys, unittest
+import os, sys, time, unittest
 
 # TASK-430: every test file imports this module, so a local test run and its subprocesses never fire usage probes (docs/agent/PROBES.md)
 os.environ["STEM_TEST"] = "1"
@@ -19,5 +19,7 @@ def main(verbosity=1):
                 flat(t) if isinstance(t, unittest.TestSuite) else tests.append(t)
         flat(suite)
         suite = unittest.TestSuite(t for k, t in enumerate(tests) if k % n == i)
+    started = time.monotonic_ns()
     res = unittest.TextTestRunner(verbosity=verbosity).run(suite)
+    print(f"STEM_TEST_SHARD_RESULT {res.testsRun} {started} {time.monotonic_ns()}")
     sys.exit(0 if res.wasSuccessful() else 1)

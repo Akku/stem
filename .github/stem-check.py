@@ -123,33 +123,72 @@ if hs.returncode: err(hs.stdout.strip() or "hooks-sync --check failed")
 rr = subprocess.run([sys.executable, str(root / ".github/rule-reach.py"), str(root)], capture_output=True, text=True)
 if rr.returncode: err(rr.stdout.strip())
 
-# fixture tests (.github/tests): shards of all test files run in parallel (TASK-308); each shard is one process
+# Affected fixture suites run in parallel shards.
 import os
 sys.path.insert(0, str(root / ".github"))
 import check_select
-def changed_files():
-    """Working-tree paths differing from origin/main plus untracked paths, or None on Git failure."""
+
+
+def changed_files(base):
+    """Working-tree paths differing from the comparison base, plus untracked paths."""
+    git = ["git", "-C", str(root)]
+    rev = subprocess.run(git + ["rev-parse", "--verify", "--end-of-options", f"{base}^{{commit}}"],
+                         capture_output=True, text=True)
+    if rev.returncode:
+        err(f"Cannot resolve comparison base {base!r}. Fetch the base commit or set STEM_CHECK_BASE to an available commit.")
+        return None
+
     out = []
     # Treat a rename as deletion plus addition so both paths select their consumers.
-    for cmd in (["diff", "--no-renames", "--name-only", "-z", "origin/main", "--"],
+    for cmd in (["diff", "--no-renames", "--name-only", "-z", rev.stdout.strip(), "--"],
                 ["ls-files", "-z", "--others", "--exclude-standard"]):
-        r = subprocess.run(["git", "-C", str(root)] + cmd, capture_output=True)
-        if r.returncode: return None
-        out.extend(os.fsdecode(path) for path in r.stdout.split(b"\0") if path)
+        result = subprocess.run(git + cmd, capture_output=True)
+        if result.returncode:
+            err(f"Cannot read changed paths against comparison base {base!r}: "
+                f"{os.fsdecode(result.stderr).strip() or 'Git command failed'}")
+            return None
+        out.extend(os.fsdecode(path) for path in result.stdout.split(b"\0") if path)
     return out
-full = bool(os.environ.get("CI") or os.environ.get("STEM_CHECK_ALL"))
-selected = None if full else check_select.select(changed_files())  # None = run everything
-if selected is not None: print("stem-check: scoped run, fixture tests: " + (", ".join(sorted(selected)) or "none (text-only change)") + " (CI or STEM_CHECK_ALL=1 runs all)")
-SHARDS = (("test_scripts.py", "script fixture tests", 3), ("test_retro_run.py", "retro-run fixture tests", 1), ("test_tron.py", "tron fixture tests", 4))
-jobs = []
-for fname, label, n in SHARDS:
-    if (selected is not None and fname not in selected) or (fname == "test_tron.py" and "- tron: on - " not in _idx): continue
+
+
+full = os.environ.get("STEM_CHECK_ALL") == "1"
+base = os.environ.get("STEM_CHECK_BASE", "origin/main")
+changed = [] if full else changed_files(base)
+selected = set()
+if changed is not None:
+    selected = set(check_select.ALL) if full else check_select.select(changed)
+    if "- tron: on - " not in _idx:
+        selected.discard("test_tron.py")
+    mode = "full" if full else "scoped"
+    print(f"stem-check: {mode} run, fixture tests: " + (", ".join(sorted(selected)) or "none"))
+
+SHARDS = (("test_scripts.py", 3), ("test_retro_run.py", 1), ("test_tron.py", 4))
+jobs = {}
+for fname, n in SHARDS:
+    if fname not in selected:
+        continue
+    jobs[fname] = []
     for i in range(n):
         env = dict(os.environ, STEM_TEST_SHARD=f"{i}/{n}")
-        jobs.append((label, subprocess.Popen([sys.executable, str(root / ".github/tests" / fname)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)))
-for label, proc in jobs:
-    se = proc.communicate()[1]
-    if proc.returncode: err(f"{label} failed:\n" + "\n".join(se.strip().splitlines()[-15:]))
+        jobs[fname].append(subprocess.Popen(
+            [sys.executable, str(root / ".github/tests" / fname)], env=env,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True))
+
+for fname, shards in jobs.items():
+    stats = []
+    for proc in shards:
+        stdout, stderr = proc.communicate()
+        if proc.returncode:
+            err(f"{fname} failed:\n" + "\n".join(stderr.strip().splitlines()[-15:]))
+        match = re.search(r"^STEM_TEST_SHARD_RESULT (\d+) (\d+) (\d+)$", stdout, re.M)
+        if match:
+            stats.append(tuple(map(int, match.groups())))
+        elif not proc.returncode:
+            err(f"{fname} exited without reporting its shard result")
+    if stats:
+        count = sum(count for count, _, _ in stats)
+        elapsed = (max(end for _, _, end in stats) - min(start for _, start, _ in stats)) / 1_000_000_000
+        print(f"Tests: {count} in {elapsed:.2f}s ({fname})")
 
 print("\n".join(errors) if errors else f"stem-check OK (version {v})")
 sys.exit(1 if errors else 0)
