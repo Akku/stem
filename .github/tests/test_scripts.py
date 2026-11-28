@@ -1097,6 +1097,68 @@ class SessionStart(SandboxRepo):
         self.assertTrue(marker.exists())  # the stub is reached without the opt-out
 
 
+class TaskLinks(Sandbox):
+    """scripts/task-links.py: MessageDisplay hook linking TASK-n/DRAFT-n in the shown reply (TASK-472 in the harness)."""
+    def setUp(self):
+        super().setUp()
+        self.proj = self.tmp / "proj"
+        for sub in ("tasks", "drafts", "completed"): (self.proj / "backlog" / sub).mkdir(parents=True)
+        (self.proj / "backlog" / "config.yml").write_text('project_name: "Demo"\ndefault_port: 1\n')
+        (self.proj / "backlog/tasks/task-7 - Seven.md").write_text("x")
+        (self.proj / "backlog/tasks/task-7.1 - Sub.md").write_text("x")
+        (self.proj / "backlog/drafts/draft-2 - Two.md").write_text("x")
+
+    def hook(self, delta, port=None, msg="m1"):
+        env = {"CLAUDE_PROJECT_DIR": str(self.proj), "TMPDIR": str(self.tmp)}
+        if port: env["STEM_BACKLOG_PORT"] = str(port)
+        r = run([sys.executable, str(SCRIPTS / "task-links.py")], self.proj, env, stdin=json.dumps({"delta": delta, "message_id": msg}))
+        self.assertEqual(r.returncode, 0)
+        return json.loads(r.stdout)["hookSpecificOutput"]["displayContent"] if r.stdout.strip() else None
+
+    def serve(self, name):
+        import http.server, threading
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200); self.end_headers(); self.wfile.write(json.dumps({"projectName": name}).encode())
+            def log_message(self, *a): pass
+        srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close); self.addCleanup(srv.shutdown)
+        return srv.server_address[1]
+
+    def test_file_links_without_browser(self):
+        out = self.hook("See TASK-7, TASK-7.1 and DRAFT-2.")
+        self.assertIn("[TASK-7](backlog/tasks/task-7%20-%20Seven.md)", out)
+        self.assertIn("[TASK-7.1](backlog/tasks/task-7.1%20-%20Sub.md)", out)
+        self.assertIn("[DRAFT-2](backlog/drafts/draft-2%20-%20Two.md)", out)
+
+    def test_browser_links_when_this_projects_browser_answers(self):
+        port = self.serve("Demo")
+        out = self.hook("TASK-7 and DRAFT-2", port)
+        self.assertIn("[TASK-7](http://localhost:%d/tasks/task-7)" % port, out)
+        self.assertIn("[DRAFT-2](backlog/drafts/", out)  # the browser has no draft page
+
+    def test_other_projects_browser_is_not_used(self):
+        port = self.serve("Other")
+        self.assertIn("[TASK-7](backlog/tasks/", self.hook("TASK-7", port))
+
+    def test_port_from_parent_ports_file(self):
+        port = self.serve("Demo")
+        (self.tmp / ".backlog-ports").write_text("other=1\nproj=%d\n" % port)
+        self.assertIn("http://localhost:%d/tasks/task-7" % port, self.hook("TASK-7"))
+
+    def test_leaves_code_links_urls_and_unknown_ids_alone(self):
+        self.assertIsNone(self.hook("`TASK-7` [TASK-7](x) https://h/TASK-7 TASK-99 task-7 xTASK-7"))
+        self.assertIsNone(self.hook("```", msg="f"))  # opens a fence in one batch ...
+        self.assertIsNone(self.hook("TASK-7", msg="f"))  # ... still inside it in the next batch
+        self.assertIsNone(self.hook("```", msg="f"))
+        self.assertIn("[TASK-7](", self.hook("TASK-7", msg="f"))
+
+    def test_silent_outside_a_backlog_project(self):
+        shutil.rmtree(self.proj / "backlog")
+        self.assertIsNone(self.hook("TASK-7"))
+
+
 class DetachReminder(unittest.TestCase):
     def run_hook(self, name, resp, tool_input=""):
         r = subprocess.run([sys.executable, str(ROOT / "scripts/detach-reminder.py")], input=json.dumps({"tool_name": name, "tool_response": resp, "tool_input": tool_input}), capture_output=True, text=True)

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Shared reader for STEM hook scripts: one place that knows how each agent delivers hook input and accepts hook output.
-Used by context-check.py, large-read-warn.py, deny-guard.py, detach-reminder.py and session-start.sh, so a changed hook API is
+Used by context-check.py, large-read-warn.py, deny-guard.py, detach-reminder.py, task-links.py and session-start.sh, so a changed hook API is
 fixed here once. Wiring per agent: scripts/hooks/manifest.json (generator: scripts/hooks-sync.py).
 
   read_input()            hook JSON from stdin as a dict ({} on a terminal, on bad input, or when nothing arrives in time)

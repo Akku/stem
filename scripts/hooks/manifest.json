@@ -55,6 +55,15 @@
       }
     },
     {
+      "id": "task-links",
+      "script": "scripts/task-links.py",
+      "purpose": "TASK-n and DRAFT-n in the shown reply become clickable links to the Backlog.md browser (else to the task file); display only",
+      "fallback": "not applicable: other agents have no display hook; the agent may still write links itself",
+      "wiring": {
+        "claude-code": {"event": "MessageDisplay"}
+      }
+    },
+    {
       "id": "pre-commit",
       "script": "scripts/githooks/pre-commit",
       "purpose": "No secrets, source documents or half-finished Done tasks in a commit",
