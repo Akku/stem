@@ -9,16 +9,23 @@ Link target per ID (only IDs whose file exists in backlog/tasks, backlog/complet
 Port: env STEM_BACKLOG_PORT, else the line "<project folder name>=<port>" in .backlog-ports in the project's parent folder
 (one browser per project on a fixed port), else default_port in backlog/config.yml, else 6420. "Reachable" means
 /api/config on that port answers with this project's project_name; the answer is cached for 60 seconds.
-Left alone: fenced code blocks, inline code other than ID-only spans (`TASK-1/TASK-2` becomes linked code pieces),
-file names like TASK-1.md, IDs already inside a markdown link or URL. Any error shows the original text."""
+File paths (TASK-474): a token with a slash or a file extension, in plain text or as a whole inline-code span, optionally
+with :line, becomes a relative link when it names an existing file (relative to the project, ../ allowed; absolute only
+inside the project); TASK-n.md and
+DRAFT-n.md link to the task. Trailing punctuation stays outside the link.
+Left alone: fenced code blocks, other inline code (ID-only spans like `TASK-1/TASK-2` become linked code pieces),
+IDs and paths already inside a markdown link or URL. Any error shows the original text."""
 import json, os, re, sys, tempfile, time, urllib.parse, urllib.request, zlib
 import hooklib
 
 ID = re.compile(r"(?<![\w\-\[.])(TASK|DRAFT)-(\d+(?:\.\d+)?)(?!\w|-\d|\.\d|\.[A-Za-z]{1,5}\b|\]\()")
 # inline code made only of IDs and separators (`TASK-1/TASK-2`) is linked piece by piece as code
 CODE_IDS = re.compile(r"`((?:TASK|DRAFT)-\d+(?:\.\d+)?(?:[\s/,;+&|]+(?:TASK|DRAFT)-\d+(?:\.\d+)?)*)`")
+# path candidates; kept only with a slash or an extension and when the file exists
+PATH = re.compile(r"(?<![\w/.\-\[`~@:\\])((?:\.{1,2}/|/)?[\w\-][\w.\-]*(?:/[\w.\-]+)*)(:\d+)?")
+TASK_FILE = re.compile(r"(TASK|DRAFT)-(\d+(?:\.\d+)?)\.md")
 # spans that must stay untouched: inline code, markdown links/images, bare URLs
-SKIP = re.compile(r"`[^`\n]*`|!?\[[^\]\n]*\]\([^)\n]*\)|<?https?://[^\s>)]+>?")
+SKIP = re.compile(r"`[^`\n]*`|!?\[[^\]\n]{0,300}\][(\[][^)\]\n]{0,500}[)\]]|<?https?://[^\s>)]+>?")
 CACHE_SECONDS = 60
 
 
@@ -76,8 +83,11 @@ def find_file(root, kind, num):
     return None
 
 
+_FILES = {}  # ID -> task file, shared by all lines of one hook run
+
+
 def linkify(text, root, base_fn):
-    files, base = {}, []
+    files, base = _FILES, []
 
     def target(kind, num):
         key = (kind, num)
@@ -89,20 +99,51 @@ def linkify(text, root, base_fn):
             if base[0]: return "%s/tasks/task-%s" % (base[0], num)
         return urllib.parse.quote(path)
 
-    def plain(segment):
+    def path_url(token, line=""):
+        tf = TASK_FILE.fullmatch(token)
+        if tf: return target(tf.group(1), tf.group(2))
+        if "/" not in token and not re.search(r"\.[A-Za-z0-9]{1,8}$", token): return None
+        full = os.path.normpath(token if os.path.isabs(token) else os.path.join(root, token))
+        if not os.path.isfile(full): return None
+        rel = os.path.relpath(full, root)
+        if os.path.isabs(token) and rel.startswith(".."): return None  # absolute paths only inside the project
+        rel = rel.replace(os.sep, "/")
+        return urllib.parse.quote(rel if "/" in rel else "./" + rel) + (line or "")  # ./ keeps "a.md:3" from reading as a URL scheme
+
+    def ids(run):
         def sub(m):
             url = target(m.group(1), m.group(2))
             return "[%s](%s)" % (m.group(0), url) if url else m.group(0)
-        return ID.sub(sub, segment)
+        return ID.sub(sub, run)
 
-    out, pos = [], 0
+    def plain(segment):
+        out, run, pos = [], "", 0
+        for m in PATH.finditer(segment):
+            token, line = m.group(1), m.group(2) or ""
+            stripped = token.rstrip(".-")
+            tail = token[len(stripped):]
+            if tail: line = ""  # "file.md.:3" is not a line reference
+            url = path_url(stripped, line) if stripped else None
+            if not url:
+                continue
+            run += segment[pos:m.start()]
+            out.append(ids(run)); run = ""
+            out.append("[%s%s](%s)%s" % (stripped, line, url, tail)); pos = m.end()
+        out.append(ids(run + segment[pos:]))
+        return "".join(out)
+
     def code(span):
         m = CODE_IDS.fullmatch(span)
-        if not m: return span
+        if not m:
+            pm = re.fullmatch(r"`([^`\s]+?)(:\d+)?`", span)
+            url = pm and path_url(pm.group(1), pm.group(2) or "")
+            return "[`%s%s`](%s)" % (pm.group(1), pm.group(2) or "", url) if url else span
         parts = re.split(r"((?:TASK|DRAFT)-\d+(?:\.\d+)?)", m.group(1))
-        if not all(target(*re.match(r"(TASK|DRAFT)-(.+)", p).groups()) for p in parts[1::2]): return span
-        return "".join("[`%s`](%s)" % (p, target(*re.match(r"(TASK|DRAFT)-(.+)", p).groups())) if i % 2 else p for i, p in enumerate(parts))
+        urls = [target(*re.match(r"(TASK|DRAFT)-(.+)", p).groups()) for p in parts[1::2]]
+        if not all(urls): return span
+        return "".join("[`%s`](%s)" % (p, urls[i // 2]) if i % 2 else p for i, p in enumerate(parts))
 
+    out, pos = [], 0
     for m in SKIP.finditer(text):
         out.append(plain(text[pos:m.start()])); out.append(code(m.group(0))); pos = m.end()
     out.append(plain(text[pos:]))
@@ -131,7 +172,7 @@ def transform(delta, root, state, base_fn=browser_base):
 def main():
     data = hooklib.read_input()
     delta = data.get("delta")
-    if not isinstance(delta, str) or "`" not in delta and "~~~" not in delta and not ID.search(delta): return
+    if not isinstance(delta, str) or not re.search(r"[`~./]|TASK-|DRAFT-", delta): return
     root = os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd") or os.getcwd()
     if not os.path.isdir(os.path.join(root, "backlog")): return
     mid = re.sub(r"\W", "", str(data.get("message_id") or ""))[:64]

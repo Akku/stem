@@ -1158,7 +1158,22 @@ class TaskLinks(Sandbox):
         f = "backlog/tasks/task-7%20-%20Seven.md"; d = "backlog/drafts/draft-2%20-%20Two.md"
         self.assertEqual(self.hook("TASK-7/DRAFT-2 und TASK-7-Datei"), "[TASK-7](%s)/[DRAFT-2](%s) und [TASK-7](%s)-Datei" % (f, d, f))
         self.assertEqual(self.hook("`TASK-7/DRAFT-2`"), "[`TASK-7`](%s)/[`DRAFT-2`](%s)" % (f, d))
-        self.assertIsNone(self.hook("`run TASK-7` TASK-7.md `TASK-7/TASK-99`"))
+        self.assertIsNone(self.hook("`run TASK-7` `TASK-7/TASK-99`"))
+
+    def test_existing_file_paths_become_links(self):
+        (self.proj / "scripts").mkdir(); (self.proj / "scripts/a b.py").write_text("x"); (self.proj / "README.md").write_text("x")
+        (self.tmp / "sib.md").write_text("x")
+        out = self.hook("See scripts/a b.py, README.md. and `README.md:3`, ../sib.md, TASK-7.md")
+        self.assertIn("[README.md](./README.md).", out)
+        self.assertIn("[`README.md:3`](./README.md:3)", out)
+        self.assertIn("[../sib.md](../sib.md)", out)
+        self.assertIn("[TASK-7.md](backlog/tasks/task-7%20-%20Seven.md)", out)
+        self.assertIn("See scripts/a b.py,", out)  # a space ends a plain-text path: no false link to scripts/a
+        (self.proj / "scripts/c.py").write_text("x")
+        self.assertEqual(self.hook("`scripts/c.py`"), "[`scripts/c.py`](scripts/c.py)")
+        self.assertIsNone(self.hook("missing/file.md, v2.0.0, z.B. das, https://h/README.md, [README.md](x), `git status`, README"))
+        self.assertIn("[README.md:12](./README.md:12)", self.hook("README.md:12"))
+        self.assertIsNone(self.hook("C:\\x\\README.md /etc/hosts [see README.md][1]"))
 
     def test_fence_markers_must_match_to_close(self):
         self.assertIn("[TASK-7](", self.hook("```x``` then TASK-7\nTASK-7", msg="g"))  # same-line span is no fence
