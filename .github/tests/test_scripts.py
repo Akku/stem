@@ -2018,6 +2018,19 @@ class MemoryReport(Sandbox):
     def report(self, *extra, d=None):
         return run([sys.executable, str(SCRIPTS / "memory-report.py"), "--dir", str(d or self.tmp), *extra], self.tmp)
 
+    def test_index_limits_and_relative_dates(self):  # TASK-321
+        self.mem("alpha", "Plain topic one", "")
+        (self.tmp / "alpha.md").write_text("---\nname: alpha\ndescription: d\n---\nDecided yesterday.\n")
+        self.mem("beta", "Other topic two"); (self.tmp / "beta.md").write_text("---\nname: beta\ndescription: d\n---\nDecided yesterday (2026-11-27).\n")
+        long = "- [Alpha](alpha.md) - " + "x" * 140
+        (self.tmp / "MEMORY.md").write_text(long + "\n- [Beta](beta.md) - ok\n" + "- filler\n" * 200)
+        out = self.report().stdout
+        self.assertIn("index: MEMORY.md:1: 162 characters", out)
+        self.assertIn("index: MEMORY.md: 202 lines (limit 200)", out)
+        self.assertIn("relative: alpha:", out); self.assertNotIn("relative: beta", out)
+        (self.tmp / "MEMORY.md").write_text("- [Alpha](alpha.md) - ok\n- [Beta](beta.md) - ok\n")
+        self.assertNotIn("index:", self.report().stdout)
+
     def test_cost_and_candidates_without_printing_memory_text(self):
         self.mem("alpha", "Ask questions as plain text with options", "[[missing]]")
         self.mem("beta", "Ask questions as plain text with options and a recommendation")

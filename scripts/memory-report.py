@@ -10,6 +10,8 @@ other files are read when relevant. Candidates (suggestions, the user decides ev
   dangling  [[link]] to a memory that does not exist
   orphan    memory file that MEMORY.md does not list, or an index line whose file is missing
   similar   two memories whose description words overlap by 60 % or more (possible duplicate)
+  index     MEMORY.md over 200 lines or 25 KB, or an index line of 150+ characters (TASK-321; limits of the loaded index)
+  relative  memory text or index line with a relative time word (today, yesterday, last week, heute, gestern ...) and no absolute date: goes stale
   repo      description mentions a path that exists in this repository (possible duplicate of repo content)
 Exit 0 always (report only); exit 2 if the memory folder is missing."""
 import argparse, datetime as dt, pathlib, re, sys
@@ -57,6 +59,17 @@ def main():
         if f"{n}.md" not in listed: cand.append(("orphan", n, "not listed in MEMORY.md"))
         for tok in sorted(set(re.findall(r"(?<![\w/.-])((?:docs|scripts|\.claude)/[\w./-]+)", desc))):
             if (HERE / tok).exists(): cand.append(("repo", n, f"description names {tok}, which exists in the repository"))
+    lines = idx_text.splitlines()
+    if len(lines) > 200: cand.append(("index", "MEMORY.md", f"{len(lines)} lines (limit 200)"))
+    if idx_bytes > 25000: cand.append(("index", "MEMORY.md", f"{idx_bytes} bytes (limit 25 KB)"))
+    for i, l in enumerate(lines, 1):
+        if len(l) >= 150: cand.append(("index", f"MEMORY.md:{i}", f"{len(l)} characters (limit under 150)"))
+    rel = re.compile(r"\b(today|yesterday|tomorrow|last week|this week|next week|recently|heute|gestern|morgen|letzte woche|diese woche)\b", re.I)
+    absd = re.compile(r"\d{4}-\d\d-\d\d")
+    for n, (desc, text, age, size) in sorted(info.items()):
+        if rel.search(text) and not absd.search(text): cand.append(("relative", n, "relative time word without an absolute date"))
+    for i, l in enumerate(lines, 1):
+        if rel.search(l) and not absd.search(l): cand.append(("relative", f"MEMORY.md:{i}", "relative time word without an absolute date"))
     for f in sorted(listed - {f"{n}.md" for n in names}): cand.append(("orphan", f, "index line without a file"))
     ns = sorted(info)
     for i, x in enumerate(ns):
