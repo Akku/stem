@@ -14,6 +14,16 @@ if [ -f docs/agent/outcome-since ]; then since=$(head -1 docs/agent/outcome-sinc
 # Duplicate task IDs (e.g. two sessions or two projects creating the same number): always checked across all tasks.
 dups=$(awk -F': ' '/^id:/{print tolower($2)}' backlog/tasks/*.md 2>/dev/null | sort | uniq -d)
 for d in $dups; do echo "duplicate task id: $d"; bad=1; done
+# Intent line (R-LIFECYCLE 1.1): notice only; checked just for task files named on the command line (staged files in the pre-commit hook), never for the default all-tasks run.
+noint=()
+if [ $# -gt 0 ]; then
+  for f in "$@"; do
+    [ -f "$f" ] || continue
+    case "$(status_of "$f")" in Done) continue ;; esac
+    il=$(sed -n '/<!-- SECTION:DESCRIPTION:BEGIN -->/,/<!-- SECTION:DESCRIPTION:END -->/p' "$f" | grep -m1 '^Intent:' | sed 's/^Intent:[[:space:]]*//')
+    [ "${#il}" -ge "${STEM_INTENT_MIN:-10}" ] || noint+=("$(awk -F': ' '/^id:/{print $2; exit}' "$f")")
+  done
+fi
 for f in "${files[@]}"; do
   [ -f "$f" ] || continue
   [ "$(status_of "$f")" = "Done" ] || continue
@@ -40,6 +50,7 @@ for f in "${files[@]}"; do
   done
 done
 if [ ${#noout[@]} -gt 0 ]; then echo "notice: ${#noout[@]} Done task(s) of the last $days days lack an Outcome line (R-LIFECYCLE 1.6; corrections=N rework=Nmin defects=N, or unknown): ${noout[*]:0:6}$([ ${#noout[@]} -gt 6 ] && echo ' ...')"; fi
+if [ ${#noint[@]} -gt 0 ]; then echo "notice: ${#noint[@]} changed task(s) lack an 'Intent:' line of at least ${STEM_INTENT_MIN:-10} characters at the start of the description (R-LIFECYCLE 1.1; what the user wants to achieve and why): ${noint[*]:0:6}"; fi
 # Decision records (R-DECISION): sections Context, Decision, Consequences and a valid status.
 for d in backlog/decisions/*.md; do
   [ -f "$d" ] || continue

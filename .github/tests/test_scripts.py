@@ -589,6 +589,19 @@ class RetroMetrics(SandboxRepo):
         out = run(["bash", "scripts/retro-metrics.sh", "--repo", str(other), "2000-01-01"], self.repo, self.env).stdout
         self.assertRegex(out, r"repo .*product: 1 commits, 1 handoff, 1 without task ID")
 
+    def test_intent_line_notice_for_changed_open_tasks_only(self):  # TASK-461
+        self.task(1, status="To Do", extra="<!-- SECTION:DESCRIPTION:BEGIN -->\nIntent: help colleagues find answers fast\n<!-- SECTION:DESCRIPTION:END -->")
+        self.task(2, status="To Do", extra="<!-- SECTION:DESCRIPTION:BEGIN -->\nJust the what\n<!-- SECTION:DESCRIPTION:END -->")
+        self.task(3, status="To Do", extra="<!-- SECTION:DESCRIPTION:BEGIN -->\nIntent: x\n<!-- SECTION:DESCRIPTION:END -->")
+        self.task(4, status="Done", extra="<!-- SECTION:DESCRIPTION:BEGIN -->\nno intent\n<!-- SECTION:DESCRIPTION:END -->")
+        d = self.repo / "backlog/tasks"
+        r = run(["bash", "scripts/check-backlog.sh", *[str(d / f"task-{n} - T{n}.md") for n in (1, 2, 3, 4)]], self.repo, self.env)
+        self.assertEqual(r.returncode, 0)   # notice only
+        self.assertIn("notice: 2 changed task(s) lack an 'Intent:' line", r.stdout)
+        self.assertIn("TASK-2", r.stdout); self.assertIn("TASK-3", r.stdout)
+        self.assertNotIn("TASK-1", r.stdout); self.assertNotIn("TASK-4", r.stdout)
+        self.assertNotIn("Intent:' line", run(["bash", "scripts/check-backlog.sh"], self.repo, self.env).stdout)   # default run stays silent
+
     def test_duplicate_ids_reported_by_backlog_check(self):
         self.task(1); (self.repo / "backlog/tasks/task-1 - copy.md").write_text((self.repo / "backlog/tasks/task-1 - T1.md").read_text())
         r = run(["bash", "scripts/check-backlog.sh"], self.repo, self.env)

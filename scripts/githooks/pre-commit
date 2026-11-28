@@ -34,6 +34,7 @@ if [ ${#tasks[@]} -gt 0 ]; then
     echo "Finish the task (check the boxes or move open work into a follow-up task and say so in the notes) or keep it In Progress." >&2
     exit 1
   fi
+  [ -z "$out" ] || echo "$out" | sed 's/^/pre-commit: /' >&2   # notices (exit 0), e.g. missing Intent line
 fi
 
 # A task that is newly set to Done needs a filled Outcome line (R-LIFECYCLE 1.6): its last Outcome line must not say 'pending'; tasks already Done are not checked.

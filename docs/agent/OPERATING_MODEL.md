@@ -74,6 +74,8 @@ Create or select the Backlog.md task before implementation unless the repository
 
 The task is the durable unit of intent, status, acceptance, and traceability.
 
+Every new task description starts with an `Intent:` line: what the user wants to achieve with the task and why (at least about 10 characters; the why, not only the what). The agent uses it for its own decisions, interactive and unattended. `scripts/check-backlog.sh` shows a notice (never blocks) for changed tasks that are not Done and lack it. Create tasks as `backlog task create "<title>" -d $'Intent: <purpose>\n\n<details>'`.
+
 ### 1.2 Describe the strategy before coding
 
 Before changing product code, record the intended approach using the repository's existing Backlog.md mechanism, such as an Implementation Plan when available.
