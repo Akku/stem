@@ -2,6 +2,8 @@
 
 Read in retros only. Standard and evidence grades: `R-MEASUREMENT` ("Standard for cost-carrying rules", `docs/agent/ADVANCED.md`). One row per rule change that affects every session; fill it **before** the change, then update at the check date. Baselines: `scripts/retro-metrics.sh --snapshot` (stored in `docs/agent/baselines/`).
 
+**Entry format (TASK-313):** every new row names, before the first run, the decision threshold (in the Metric cell: what result stops or adopts it) and the stop budget (in the Check-by cell: maximum USD or hours or runs). A row without both is incomplete and may not start; the retro counts experiments started with both fields filled.
+
 | Rule / change | Hypothesis | Metric (per accepted task) and threshold | Baseline | Check by | Confounders to note | Result | Grade |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Session length: hand off at task/milestone boundary once context exceeds max(130k, first-turn context + 50k), at most 90 % of a known window (TASK-413, 2026-11-25; before: min(first-turn + 50k, half window)), signalled by `scripts/context-check.py` (`R-BATCHING`) | Fresh sessions lower cache-read per accepted task without more rework | cache_read per task down >= 25 %; fix/review commits not up; count of notices vs actual switches | take at first retro | second retro | model, effort, task size, batching | open | G1 (one project, observational) |
