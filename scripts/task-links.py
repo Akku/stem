@@ -9,11 +9,14 @@ Link target per ID (only IDs whose file exists in backlog/tasks, backlog/complet
 Port: env STEM_BACKLOG_PORT, else the line "<project folder name>=<port>" in .backlog-ports in the project's parent folder
 (one browser per project on a fixed port), else default_port in backlog/config.yml, else 6420. "Reachable" means
 /api/config on that port answers with this project's project_name; the answer is cached for 60 seconds.
-Left alone: fenced code blocks, inline code, IDs already inside a markdown link or URL. Any error shows the original text."""
+Left alone: fenced code blocks, inline code other than ID-only spans (`TASK-1/TASK-2` becomes linked code pieces),
+file names like TASK-1.md, IDs already inside a markdown link or URL. Any error shows the original text."""
 import json, os, re, sys, tempfile, time, urllib.parse, urllib.request, zlib
 import hooklib
 
-ID = re.compile(r"(?<![\w/\-\[.])(TASK|DRAFT)-(\d+(?:\.\d+)?)(?![\w-]|\.\d|\]\()")
+ID = re.compile(r"(?<![\w\-\[.])(TASK|DRAFT)-(\d+(?:\.\d+)?)(?!\w|-\d|\.\d|\.[A-Za-z]{1,5}\b|\]\()")
+# inline code made only of IDs and separators (`TASK-1/TASK-2`) is linked piece by piece as code
+CODE_IDS = re.compile(r"`((?:TASK|DRAFT)-\d+(?:\.\d+)?(?:[\s/,;+&|]+(?:TASK|DRAFT)-\d+(?:\.\d+)?)*)`")
 # spans that must stay untouched: inline code, markdown links/images, bare URLs
 SKIP = re.compile(r"`[^`\n]*`|!?\[[^\]\n]*\]\([^)\n]*\)|<?https?://[^\s>)]+>?")
 CACHE_SECONDS = 60
@@ -93,8 +96,15 @@ def linkify(text, root, base_fn):
         return ID.sub(sub, segment)
 
     out, pos = [], 0
+    def code(span):
+        m = CODE_IDS.fullmatch(span)
+        if not m: return span
+        parts = re.split(r"((?:TASK|DRAFT)-\d+(?:\.\d+)?)", m.group(1))
+        if not all(target(*re.match(r"(TASK|DRAFT)-(.+)", p).groups()) for p in parts[1::2]): return span
+        return "".join("[`%s`](%s)" % (p, target(*re.match(r"(TASK|DRAFT)-(.+)", p).groups())) if i % 2 else p for i, p in enumerate(parts))
+
     for m in SKIP.finditer(text):
-        out.append(plain(text[pos:m.start()])); out.append(m.group(0)); pos = m.end()
+        out.append(plain(text[pos:m.start()])); out.append(code(m.group(0))); pos = m.end()
     out.append(plain(text[pos:]))
     return "".join(out)
 

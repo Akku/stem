@@ -1148,11 +1148,17 @@ class TaskLinks(Sandbox):
         self.assertIn("http://localhost:%d/tasks/task-7" % port, self.hook("TASK-7"))
 
     def test_leaves_code_links_urls_and_unknown_ids_alone(self):
-        self.assertIsNone(self.hook("`TASK-7` [TASK-7](x) https://h/TASK-7 TASK-99 task-7 xTASK-7"))
+        self.assertIsNone(self.hook("`TASK-7 x` [TASK-7](x) https://h/TASK-7 TASK-99 task-7 xTASK-7"))
         self.assertIsNone(self.hook("```", msg="f"))  # opens a fence in one batch ...
         self.assertIsNone(self.hook("TASK-7", msg="f"))  # ... still inside it in the next batch
         self.assertIsNone(self.hook("```", msg="f"))
         self.assertIn("[TASK-7](", self.hook("TASK-7", msg="f"))
+
+    def test_slash_hyphen_compound_and_id_only_code(self):
+        f = "backlog/tasks/task-7%20-%20Seven.md"; d = "backlog/drafts/draft-2%20-%20Two.md"
+        self.assertEqual(self.hook("TASK-7/DRAFT-2 und TASK-7-Datei"), "[TASK-7](%s)/[DRAFT-2](%s) und [TASK-7](%s)-Datei" % (f, d, f))
+        self.assertEqual(self.hook("`TASK-7/DRAFT-2`"), "[`TASK-7`](%s)/[`DRAFT-2`](%s)" % (f, d))
+        self.assertIsNone(self.hook("`run TASK-7` TASK-7.md `TASK-7/TASK-99`"))
 
     def test_fence_markers_must_match_to_close(self):
         self.assertIn("[TASK-7](", self.hook("```x``` then TASK-7\nTASK-7", msg="g"))  # same-line span is no fence
