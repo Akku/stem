@@ -5,5 +5,3 @@
 # 'name:also version' (no check command) accepts one more installed version without a mismatch line, for a migration window;
 # installers always use the main entry. Older dependency-check.sh copies read such a line as a list-only entry and ignore it.
 backlog.md 1.57.4 backlog --version
-# TASK-488: 1.53.0 stays accepted in 2.3.x so projects can move to this STEM version before the machine-wide CLI switch
-backlog.md:also 1.53.0
