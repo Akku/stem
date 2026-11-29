@@ -2334,10 +2334,12 @@ class Backlog157(SandboxRepo):
         self.assertIn("lack an Outcome line", out); self.assertIn("TASK-2", out); self.assertNotIn("TASK-1 ", out + " ")
 
     def test_duplicate_id_in_archive_is_reported(self):
-        self.task(3); (self.repo / "backlog/archive/tasks").mkdir(parents=True)
+        self.task(3); self.task(4); (self.repo / "backlog/archive/tasks").mkdir(parents=True); (self.repo / "backlog/completed").mkdir()
+        (self.repo / "backlog/completed/task-4 - Old.md").write_text("---\nid: TASK-4\ntitle: Old\nstatus: Done\n---\n")
+        r = run(["bash", "scripts/check-backlog.sh"], self.repo, self.env)  # empty archive/tasks (backlog init) must not hide completed/
+        self.assertEqual(r.returncode, 1); self.assertIn("duplicate task id: task-4 ", r.stdout); self.assertIn("backlog doctor", r.stdout)
         (self.repo / "backlog/archive/tasks/task-3 - Old.md").write_text("---\nid: TASK-3\ntitle: Old\nstatus: To Do\n---\n")
-        r = run(["bash", "scripts/check-backlog.sh"], self.repo, self.env)
-        self.assertEqual(r.returncode, 1); self.assertIn("duplicate task id: task-3 ", r.stdout); self.assertIn("backlog doctor", r.stdout)
+        self.assertIn("duplicate task id: task-3 ", run(["bash", "scripts/check-backlog.sh"], self.repo, self.env).stdout)
 
     def test_wait_check_and_metrics_read_both_formats_as_utc(self):
         wc, me = load_script("wait-check.py"), load_script("metrics-explorer.py")
@@ -2354,11 +2356,11 @@ class Backlog157(SandboxRepo):
         (self.nogh / "backlog").write_text(
             "#!/bin/sh\ncase \"$*\" in\n"
             "  *'--sort priority'*'In Progress'*|*'In Progress'*'--sort priority'*) printf 'Tasks (sorted by priority):\\n  [HIGH] TASK-2 - B (In Progress) (ac: 0/1)\\n' ;;\n"
-            "  *'--sort priority'*) printf 'Tasks (sorted by priority):\\n  [HIGH] TASK-5 - E (To Do) (ac: 0/2)\\n  TASK-4 - D (To Do) (ac: 0/1)\\n' ;;\n"
+            "  *'--sort priority'*) printf 'Tasks (sorted by priority):\\n  [HIGH] TASK-5 - E (x) (To Do) (ac: 0/2)\\n  TASK-4 - D (To Do)\\n' ;;\n"
             "esac\nexit 0\n")
         out = run(["bash", "scripts/session-start.sh"], self.repo, {**self.env, "STEM_OFFLINE": "1"}).stdout
         self.assertIn("in progress:\n  [HIGH] TASK-2 - B (ac: 0/1)\n", out)
-        self.assertIn("ready (unblocked, to do): 2 total", out); self.assertIn("  [HIGH] TASK-5 - E (ac: 0/2)\n  TASK-4 - D (ac: 0/1)\n", out)
+        self.assertIn("ready (unblocked, to do): 2 total", out); self.assertIn("  [HIGH] TASK-5 - E (x) (ac: 0/2)\n  TASK-4 - D\n", out)  # title parentheses kept; no ACs: suffix still dropped
         self.assertNotIn("sorted by priority", out)
 
 
