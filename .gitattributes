@@ -2,3 +2,5 @@
 *.sh text eol=lf
 *.py text eol=lf
 scripts/githooks/* text eol=lf
+scripts/dependencies text eol=lf
+scripts/local/dependencies text eol=lf

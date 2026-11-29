@@ -22,7 +22,7 @@ set -euo pipefail
 TEMPLATE_URL=https://github.com/Akku/stem.git
 RAW=https://raw.githubusercontent.com/Akku/stem/main/docker
 here=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)
-BACKLOG_VERSION=$(bash "$here/dependency-check.sh" --version backlog.md 2>/dev/null)  # TASK-487: pinned, never newer
+BACKLOG_VERSION=$(bash "$here/dependency-check.sh" --version backlog.md 2>/dev/null || true)  # TASK-487: pinned, never newer; standalone script: fetched at build time
 IMG_REV="3-bl${BACKLOG_VERSION:-none}"   # raise the number when docker/Dockerfile changes; a new pin rebuilds too
 die() { echo "sandbox: $*" >&2; exit 1; }
 command -v docker >/dev/null || die "Docker not found. Install Docker Desktop (Mac/Windows+WSL2) or Docker Engine (Linux)."
@@ -60,7 +60,8 @@ build_image() {  # $1 = ubuntu version label (e.g. 24.04); image tag is stem-san
   img="stem-sandbox:$ver-$IMG_REV"; ubuntu_ver=$ver
   if ! docker image inspect "$img" >/dev/null 2>&1; then
     find_docker_dir; echo "[sandbox] building image $img (Ubuntu $ver; first use takes a few minutes)..." >&2
-    [ -n "$BACKLOG_VERSION" ] || die "no pinned backlog.md version (scripts/dependencies missing?)"
+    [ -n "$BACKLOG_VERSION" ] || BACKLOG_VERSION=$(curl -fsSL "${RAW%/docker}/scripts/dependencies" 2>/dev/null | tr -d '\r' | awk '$1 == "backlog.md" { print $2 }' || true)
+    [ -n "$BACKLOG_VERSION" ] || die "no pinned backlog.md version (scripts/dependencies missing and not downloadable)"
     docker build -q --build-arg "UBUNTU_TAG=$ver" --build-arg "BACKLOG_VERSION=$BACKLOG_VERSION" -t "$img" "$dockerdir" >/dev/null || die "image build failed"
   fi
 }

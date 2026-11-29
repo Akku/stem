@@ -543,6 +543,18 @@ class DependencyCheck(SandboxRepo):
         self.assertEqual(self.check("--version", "backlog.md").stdout.strip(), "99.0.0")
         self.assertEqual(self.check("--version", "nope").returncode, 1)
 
+    def test_crlf_and_unreadable_version(self):  # review of TASK-487: Windows CRLF checkout, broken install
+        self.fake(self.pin); d = self.repo / "scripts/dependencies"; d.write_text(d.read_text().replace("\n", "\r\n"))
+        self.assertEqual(self.check().stdout, "")
+        (self.bin / "backlog").write_text("#!/bin/sh\necho illegal hardware instruction\n")
+        self.assertIn("DEPENDENCY UNREADABLE: backlog.md is installed", self.check().stdout)
+
+    def test_sandbox_standalone_still_lists(self):  # review of TASK-487: sandbox.sh copied alone must not exit silently
+        b = self.tmp / "solo"; b.mkdir(); shutil.copy(self.repo / "scripts/sandbox.sh", b / "sandbox.sh")
+        (self.bin / "docker").write_text("#!/bin/sh\nexit 0\n"); (self.bin / "docker").chmod(0o755)
+        r = run(["bash", str(b / "sandbox.sh"), "list"], self.tmp, {"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.tmp)})
+        self.assertNotEqual(r.returncode, 127, r.stderr)
+
     def test_session_start_shows_mismatch(self):
         self.fake("99.0.0")
         out = run(["bash", "scripts/session-start.sh"], self.repo, {**self.env, "STEM_OFFLINE": "1", "PATH": f"{self.bin}:{self.nogh}:/usr/bin:/bin"}).stdout
