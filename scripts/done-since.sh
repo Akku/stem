@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
-# Sourced helper (TASK-333): done_since FILE SINCE_UTC ("YYYY-MM-DD HH:MM") succeeds when the task reached Done in the window.
+# Sourced helper (TASK-333, batched TASK-481): done_since FILE SINCE_UTC ("YYYY-MM-DD HH:MM") succeeds when the task reached Done in the window.
 # Uses the newest commit that touched the 'status: Done' line (a relabel or edit of an old Done task does not count).
 # Falls back to updated_date for files without git history or with uncommitted changes.
-done_since() {
+# Batching: the first call per SINCE value asks scripts/done_since.py once for ALL backlog/tasks/*.md files (one git log), later calls only match the answer
+# (no process per task; cost used to be several processes x tasks). Files outside backlog/tasks and hosts without python3 use the per-file path below.
+_DS_DIR=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)
+_DS_SINCE="" _DS_LIST="" _DS_READY=0
+_done_since_file() {
   local f=$1 since=$2 u c
   grep -q '^status: Done' "$f" || return 1
   u=$(awk -F"'" '/^updated_date:/{print substr($2,1,16); exit}' "$f")
@@ -16,4 +20,18 @@ done_since() {
   else
     return 0
   fi
+}
+done_since() {
+  local f=$1 since=$2 nl=$'\n'
+  case "$f" in
+    backlog/tasks/*.md) ;;
+    *) _done_since_file "$f" "$since"; return ;;
+  esac
+  if [ "$_DS_READY" != 1 ] || [ "$_DS_SINCE" != "$since" ]; then
+    command -v python3 >/dev/null 2>&1 && [ -f "$_DS_DIR/done_since.py" ] || { _done_since_file "$f" "$since"; return; }
+    _DS_LIST=$(python3 "$_DS_DIR/done_since.py" "$since" 2>/dev/null) || { _done_since_file "$f" "$since"; return; }
+    _DS_SINCE=$since _DS_READY=1
+  fi
+  case "$nl$_DS_LIST$nl" in *"$nl$f$nl"*) return 0 ;; esac
+  return 1
 }

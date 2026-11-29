@@ -27,6 +27,9 @@ fi
 # TASK-444/TASK-334: for tasks set Done on or after STEM_PLAN_CHECK_SINCE (default 2026-11-30): a size-M/L task needs a 'Plan check:' line
 # (adjacent states, defect class, sibling-copy search; R-LIFECYCLE plan rules) and defects=unknown in the Outcome line needs a 'Wait:' line (wait-check).
 since_pc=${STEM_PLAN_CHECK_SINCE:-2026-11-30}
+# TASK-481: the Done checks run in ONE python process (scripts/check-backlog-done.py; the shell loop below spawned ~15 processes per Done task and took
+# minutes on a mature backlog). The shell loop stays as fallback for hosts without python3; a python failure is reported as a problem, never as ok.
+done_checks_shell() {
 for f in "${files[@]}"; do
   [ -f "$f" ] || continue
   [ "$(status_of "$f")" = "Done" ] || continue
@@ -57,6 +60,20 @@ for f in "${files[@]}"; do
     if [ -n "$df" ] && [ "$(status_of "$df")" != "Done" ]; then echo "$id: Done but depends on $dep which is not Done"; bad=1; fi
   done
 done
+}
+if command -v python3 >/dev/null 2>&1 && [ -f scripts/check-backlog-done.py ]; then
+  pyout=$(STEM_CHECK_CUTOFF=$cutoff STEM_PLAN_CHECK_SINCE=$since_pc python3 scripts/check-backlog-done.py "${files[@]}"); pyrc=$?
+  while IFS= read -r ln; do
+    case "$ln" in
+      '') ;;
+      '@@noout '*) noout+=("${ln#@@noout }") ;;
+      *) echo "$ln" ;;
+    esac
+  done <<< "$pyout"
+  case $pyrc in 0) ;; 1) bad=1 ;; *) echo "check-backlog: scripts/check-backlog-done.py failed (exit $pyrc)"; bad=1 ;; esac
+else
+  done_checks_shell
+fi
 if [ ${#noout[@]} -gt 0 ]; then echo "notice: ${#noout[@]} Done task(s) of the last $days days lack an Outcome line (R-LIFECYCLE 1.6; corrections=N rework=Nmin defects=N, or unknown): ${noout[*]:0:6}$([ ${#noout[@]} -gt 6 ] && echo ' ...')"; fi
 if [ ${#noint[@]} -gt 0 ]; then echo "notice: ${#noint[@]} changed task(s) lack an 'Intent:' line of at least ${STEM_INTENT_MIN:-10} characters at the start of the description (R-LIFECYCLE 1.1; what the user wants to achieve and why): ${noint[*]:0:6}"; fi
 # Decision records (R-DECISION): sections Context, Decision, Consequences and a valid status.

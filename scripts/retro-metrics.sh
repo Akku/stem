@@ -18,17 +18,30 @@ epoch=$(date -j -f "%Y-%m-%d %H:%M" "$sincefull" +%s 2>/dev/null || date -d "$si
 sinceutc=$(date -u -r "$epoch" "+%Y-%m-%d %H:%M" 2>/dev/null || date -u -d "@$epoch" "+%Y-%m-%d %H:%M")
 echo "== retro metrics since $since (local; $sinceutc UTC for task dates) =="
 files=(backlog/tasks/*.md)
+# TASK-481: every per-task number comes from ONE python process (the old shell loops spawned several processes per task); python3 missing: old loops (_metrics_shell below)
+py=""; for c in python3 python "py -3"; do $c -c "import sys; sys.exit(sys.version_info[0] < 3)" 2>/dev/null && { py=$c; break; }; done   # Windows: python3 is often a Store stub
+m_retro=""; m_ok=0
+if [ -n "$py" ] && [ -f scripts/retro-task-metrics.py ] && mt=$($py scripts/retro-task-metrics.py "$sinceutc" 2>/dev/null); then
+  m_ok=1
+  while IFS=$'\t' read -r k v1 v2 v3 v4; do
+    case "$k" in retro_created) m_retro="$m_retro  $v1"$'\n' ;; *) printf -v "m_$k" '%s' "$v1"; printf -v "m_${k}_2" '%s' "$v2"; printf -v "m_${k}_3" '%s' "$v3"; printf -v "m_${k}_4" '%s' "$v4" ;; esac
+  done <<< "$mt"
+fi
+if [ "$m_ok" = 1 ]; then done_n=$m_done_n; open_n=$m_open_n; else
 done_n=$(grep -l '^status: Done' "${files[@]}" | wc -l | tr -d ' ')
 open_n=$(grep -L '^status: Done' "${files[@]}" | wc -l | tr -d ' ')
+fi
 echo "tasks: $done_n done, $open_n open"
 echo "backlog check (Done with unchecked boxes or open dependencies):"; scripts/check-backlog.sh | sed 's/^/  /'; [ "${PIPESTATUS[0]}" -eq 0 ] && echo "  none"
-learn=$(grep -l 'Learning' "${files[@]}" | wc -l | tr -d ' ')
+if [ "$m_ok" = 1 ]; then learn=$m_learn; else learn=$(grep -l 'Learning' "${files[@]}" | wc -l | tr -d ' '); fi
 echo "tasks with a Learning note: $learn"
 echo "retro-created tasks still open:"
+if [ "$m_ok" = 1 ]; then printf '%s' "$m_retro"; else
 for f in "${files[@]}"; do
   grep -q '^status: Done' "$f" && continue
   grep -qi 'retro' "$f" && echo "  $(awk -F': ' '/^id:/{print $2; exit}' "$f") $(awk '/^title:/{ if ($0 ~ />-$/) {getline; sub(/^ +/, ""); print; exit} sub(/^title: /, ""); print; exit}' "$f")"
 done
+fi
 commits=$(git log --since="$sincefull" --oneline | wc -l | tr -d ' ')
 echo "commits: $commits"
 read -r add del < <(git log --since="$sincefull" --numstat --format= | awk '{a+=$1; d+=$2} END{print a+0, d+0}')
@@ -43,10 +56,13 @@ commit_stats() {  # $1 = repo path, $2 = label
   notask=$(git -C "$1" log --since="$sincefull" --format=%s | grep -vciE 'task[- ]?[0-9]' || true)
   releases=$(git -C "$1" for-each-ref refs/tags --format='%(creatordate:format:%Y-%m-%d %H:%M)' | awk -v s="$sincefull" '$0 >= s' | wc -l | tr -d ' ')
   multi=0
+  if [ -n "$py" ] && [ -f scripts/retro-multi-ids.py ]; then multi=$($py scripts/retro-multi-ids.py "$1" "$sincefull")   # TASK-481: one process instead of ~9 per commit subject
+  else
   while IFS= read -r subj; do
     n=$(echo "$subj" | grep -oiE 'task[- ]?[0-9]+' | tr 'A-Z ' 'a-z-' | sort -u | wc -l)
     if [ "$n" -gt 1 ] || echo "$subj" | grep -qiE 'task[- ]?[0-9]+[/,+&][0-9]+'; then multi=$((multi+1)); fi
   done < <(git -C "$1" log --since="$sincefull" --format=%s)
+  fi
   echo "$2: releases (tags) $releases, commits with several task IDs $multi"
   sync=$(git -C "$1" log --since="$sincefull" --format=%s | grep -ciE 'sync|update harness' || true)
   echo "$2: harness-product sync commits $sync ($([ "$all" -gt 0 ] && echo $((100*sync/all)) || echo 0) % of commits; high values mean changes exist twice)"
@@ -71,19 +87,24 @@ if command -v gh >/dev/null 2>&1; then
 fi
 # Normalise by accepted work (Done tasks updated since the start date); absolute sums mislead when the amount of work differs.
 . "$(dirname "$0")/done-since.sh"
+if [ "$m_ok" = 1 ]; then done_p=$m_done_p; else
 done_p=0
 for f in "${files[@]}"; do
   [ -f "$f" ] || continue
   done_since "$f" "$sinceutc" && done_p=$((done_p+1))
 done
+fi
 echo "accepted tasks in period (Done, updated since $since local = $sinceutc UTC): $done_p"
+if [ "$m_ok" = 1 ]; then created_p=$m_created_p; else
 created_p=0
 for f in "${files[@]}"; do
   c=$(awk -F"'" '/^created_date:/{print substr($2,1,16); exit}' "$f")
   [ -n "$c" ] && { [ "$c" \> "$sinceutc" ] || [ "$c" = "$sinceutc" ]; } && created_p=$((created_p+1))
 done
+fi
 echo "task intake in period: $created_p created, $done_p done"
 # Post-acceptance record (R-LIFECYCLE 1.6): done tasks in the period with a note line "Outcome: corrections=N rework=Nmin defects=N" (any value may be unknown); tasks without the line count as unrecorded, never dropped.
+if [ "$m_ok" = 1 ]; then oc_rec=$m_outcome; oc_unk=$m_outcome_2; oc_corr=$m_outcome_3; oc_def=$m_outcome_4; else
 oc_rec=0; oc_unk=0; oc_corr=0; oc_def=0
 for f in "${files[@]}"; do
   [ -f "$f" ] || continue
@@ -95,21 +116,28 @@ for f in "${files[@]}"; do
   if [ -z "$c" ] || [ -z "$d" ]; then oc_unk=$((oc_unk+1)); fi
   oc_corr=$((oc_corr+${c:-0})); oc_def=$((oc_def+${d:-0}))
 done
+fi
 echo "post-acceptance record: $oc_rec of $done_p accepted tasks have an Outcome line ($((done_p-oc_rec)) unrecorded, $oc_unk with unknown values); corrections $oc_corr, later defects $oc_def (known values only)"
 # TASK-312: accepted tasks in the period without verify evidence (no PASS line, no 'user-accepted:' line); target 0
+if [ "$m_ok" = 1 ]; then noev=$m_noev; noev_ids=$m_noev_2; else
 noev=0; noev_ids=""
 for f in "${files[@]}"; do
   [ -f "$f" ] || continue
   done_since "$f" "$sinceutc" || continue
   grep -q -E 'PASS|^[[:space:]]*user-accepted:' "$f" || { noev=$((noev+1)); noev_ids="$noev_ids $(awk -F': ' '/^id:/{print $2; exit}' "$f")"; }
 done
+fi
 echo "accepted tasks without verify evidence (no PASS / user-accepted line): $noev${noev_ids:+ ($noev_ids )}"
+if [ "$m_ok" = 1 ]; then waiting=$m_waiting; else
 waiting=""
 for f in "${files[@]}"; do
   grep -q '^status: In Progress' "$f" && grep -q '^- \[ \] #' "$f" && waiting="$waiting $(awk -F': ' '/^id:/{print $2; exit}' "$f")"
 done
+fi
 echo "In Progress with unchecked criteria (possibly waiting on an outside event):${waiting:- none}"
-py=""; for c in python3 python "py -3"; do $c -c "import sys; sys.exit(sys.version_info[0] < 3)" 2>/dev/null && { py=$c; break; }; done   # Windows: python3 is often a Store stub
+if [ "$m_ok" = 1 ]; then
+  [ -n "${m_oldest:-}" ] && echo "oldest open task: ${m_oldest}, created ${m_oldest_2}${m_oldest_3:+ ($m_oldest_3 days)}"
+else
 q="'"   # bash 3.2 (macOS) mis-parses nested quotes inside $( ) loops
 oldest=$(for f in "${files[@]}"; do
   grep -q '^status: Done' "$f" && continue
@@ -119,6 +147,7 @@ done | sort | head -1)
 if [ -n "$oldest" ] && [ -n "$py" ]; then
   age=$($py -c "import datetime,sys; print((datetime.date.today()-datetime.date.fromisoformat(sys.argv[1])).days)" "${oldest%% *}" 2>/dev/null)
   echo "oldest open task: ${oldest#* }, created ${oldest%% *}${age:+ ($age days)}"
+fi
 fi
 # TASK-387: escaped defects = Done tasks whose changed files are touched again within 7 days by a fix commit (subject has "fix") of ANOTHER task; the reported defects= value above misses these.
 if [ -n "$py" ]; then
