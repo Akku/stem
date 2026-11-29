@@ -2353,6 +2353,14 @@ class Backlog157(SandboxRepo):
         out = run(["bash", "scripts/check-backlog.sh"], self.repo, self.env).stdout
         self.assertIn("lack an Outcome line", out); self.assertIn("TASK-2", out); self.assertNotIn("TASK-1 ", out + " ")
 
+    def test_cleanup_result_is_flagged(self):  # TASK-485
+        self.task(5); (self.repo / "backlog/archive/tasks").mkdir(parents=True)
+        (self.repo / "backlog/archive/tasks/task-6 - Open.md").write_text("---\nid: TASK-6\ntitle: Open\nstatus: To Do\n---\n")
+        self.assertNotIn("outside backlog/tasks", run(["bash", "scripts/check-backlog.sh"], self.repo, self.env).stdout)  # archived open task is fine
+        (self.repo / "backlog/archive/tasks/task-7 - Done.md").write_text("---\nid: TASK-7\ntitle: Done\nstatus: Done\n---\n")
+        r = run(["bash", "scripts/check-backlog.sh"], self.repo, self.env)
+        self.assertEqual(r.returncode, 1); self.assertIn("Done task outside backlog/tasks: backlog/archive/tasks/task-7", r.stdout)
+
     def test_duplicate_id_in_archive_is_reported(self):
         self.task(3); self.task(4); (self.repo / "backlog/archive/tasks").mkdir(parents=True); (self.repo / "backlog/completed").mkdir()
         (self.repo / "backlog/completed/task-4 - Old.md").write_text("---\nid: TASK-4\ntitle: Old\nstatus: Done\n---\n")

@@ -16,6 +16,12 @@ if [ -f docs/agent/outcome-since ]; then since=$(head -1 docs/agent/outcome-sinc
 idf=(); for f in backlog/tasks/*.md backlog/archive/tasks/*.md backlog/completed/*.md; do [ -f "$f" ] && idf+=("$f"); done   # an unmatched glob would stop BSD awk
 dups=""; [ ${#idf[@]} -gt 0 ] && dups=$(awk -F': ' 'FNR==1{n=0} /^id:/&&!n{print tolower($2); n=1}' "${idf[@]}" | sort | uniq -d)
 for d in $dups; do echo "duplicate task id: $d (backlog.md 1.57+ refuses 'task list' until repaired: 'backlog doctor' previews a repair)"; bad=1; done
+# TASK-485: Done tasks stay in backlog/tasks (R-BACKLOG); 'backlog cleanup' moves them to backlog/archive/tasks (1.54+) or backlog/completed (older) and the scripts would no longer see them.
+for f in backlog/completed/*.md backlog/archive/tasks/*.md; do
+  [ -f "$f" ] || continue
+  case "$f" in backlog/completed/*) ;; *) [ "$(status_of "$f")" = "Done" ] || continue ;; esac
+  echo "Done task outside backlog/tasks: $f (never run 'backlog cleanup'; move the file back to backlog/tasks, R-BACKLOG)"; bad=1
+done
 # Intent line (R-LIFECYCLE 1.1): notice only; checked just for task files named on the command line (staged files in the pre-commit hook), never for the default all-tasks run.
 noint=()
 if [ $# -gt 0 ]; then
