@@ -50,15 +50,19 @@ def done_since(since, files):
             changed.add(line[3:])
     # newest Done commit per file inside the window (one day of slack for timezone offsets)
     lo = (datetime.datetime.strptime(since, "%Y-%m-%d %H:%M") - datetime.timedelta(days=1)).strftime("%Y-%m-%d %H:%M")
-    newest, cur = {}, None
+    newest, cur, cur_path, hdr = {}, None, None, False
     for line in git("-c", "core.quotepath=off", "log", "-p", "-U0", "--no-renames", "--no-color", "--since=" + lo + " +0000", "--format=@@@%ct", "--", "backlog/tasks").splitlines():
         if line.startswith("@@@"):   # commit marker (hunk headers start with "@@ ")
             cur = int(line[3:]) if line[3:].isdigit() else None
-        elif line.startswith("+++ b/") or line.startswith("--- a/"):
-            path = line[6:].rstrip("\t")   # git appends a TAB after paths with spaces
-            if line.startswith("+++ b/"):
-                cur_path = path
-        elif cur is not None and line[:1] in "+-" and line[1:].startswith("status: Done"):
+            cur_path, hdr = None, False
+        elif line.startswith("diff --git "):
+            cur_path, hdr = None, True   # new file section: no path until its "+++ b/" line
+        elif hdr and line.startswith("@@ "):
+            hdr = False                  # headers end at the first hunk; later "--- "/"+++ " lines are content
+        elif hdr and line.startswith("+++ "):
+            # "+++ /dev/null" (deleted file) leaves no path, so its removed lines are ignored
+            cur_path = line[6:].rstrip("\t") if line.startswith("+++ b/") else None   # git appends a TAB after paths with spaces
+        elif not hdr and cur is not None and cur_path is not None and line[:1] in "+-" and line[1:].startswith("status: Done"):
             newest.setdefault(cur_path, cur)   # log runs newest first
     res = []
     for f in cand:

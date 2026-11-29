@@ -2278,6 +2278,20 @@ class DoneSinceBatch(SandboxRepo):
             self.assertEqual(self.ds(since), self.ds(since, py=False), f"since={since!r}")
         self.assertEqual(self.ds("2026-10-22 00:00"), ["backlog/tasks/task-4 - T4.md", "backlog/tasks/task-5 – ü T5.md"])  # dirty task 1 is older than the window (updated_date prefilter)
 
+    def test_rename_and_delete_commits_do_not_break_the_log_parser(self):
+        """Review of TASK-481: a deleted file section ('+++ /dev/null') kept the previous path, or raised UnboundLocalError when it came first."""
+        self.task(1, status="Done", updated="2026-10-05 10:00"); self.at("c1 done", "2026-10-05T10:00:00Z")
+        self.task(2, status="Done", updated="2026-10-02 10:00"); self.at("c2 done", "2026-10-02T10:00:00Z")
+        self.task(3, status="To Do"); self.at("c3", "2026-10-08T10:00:00Z")
+        run(["git", "mv", "backlog/tasks/task-1 - T1.md", "backlog/tasks/task-1 - Z renamed.md"], self.repo)  # old name sorts first
+        self.at("rename task 1", "2026-10-28T10:00:00Z")
+        run(["git", "rm", "-q", "backlog/tasks/task-3 - T3.md"], self.repo); self.at("delete task 3", "2026-10-29T10:00:00Z")
+        r = run(["python3", "scripts/done_since.py", "2026-10-01 00:00"], self.repo, self.env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for since in ("", "2026-10-01 00:00", "2026-10-10 00:00", "2026-10-29 12:00"):
+            self.assertEqual(self.ds(since), self.ds(since, py=False), f"since={since!r}")
+        self.assertNotIn("backlog/tasks/task-2 - T2.md", self.ds("2026-10-10 00:00"))  # old Done task stays old
+
     def test_no_git_history_and_outside_tasks_folder(self):
         self.task(1, status="Done", updated="2026-10-20 10:00")
         self.assertEqual(self.ds("2026-10-01 00:00"), ["backlog/tasks/task-1 - T1.md"])  # not a commit yet

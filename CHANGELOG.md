@@ -2,6 +2,9 @@
 
 Newest first. Projects read the entries newer than their `STEM_VERSION` (see `stem-update` skill). Each entry: what changed and who benefits; renames and removals get a `Migration:` line (what to rename or delete) that `stem-update` carries out.
 
+## Unreleased
+- **Fix for the batched Done check from 2.2.0 (found by review):** `scripts/done_since.py` mixed up file sections of the git log when a commit deleted or renamed a task file (`+++ /dev/null`): it could stop with an error (the callers then silently fell back to the slow per-file loops) or credit an old Done task with another file's commit date. Headers are now read only before the first hunk of a file section and a deleted file leaves no path. Migration: copy `scripts/done_since.py`.
+
 ## 2.2.1
 - **Fixes for the backlog.md pin from 2.2.0 (found by review):** `scripts/sandbox.sh` used without its `scripts/` folder exited silently (exit 127) on every command; it now fetches the pin from the STEM repo at image build time. `scripts/dependencies` and `scripts/local/dependencies` keep LF endings (`.gitattributes`) and `scripts/dependency-check.sh` strips CR, so a Windows checkout no longer reports backlog.md as missing. An installed tool that prints no version is reported as `DEPENDENCY UNREADABLE` instead of `MISSING`. Migration: copy `scripts/sandbox.sh`, `scripts/dependency-check.sh` and the two new lines of `.gitattributes`.
 
