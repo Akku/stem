@@ -86,7 +86,7 @@ The strategy should be proportional to the work:
 - normal work should identify the likely change surface and verification approach;
 - ambiguous, broad, or high-risk work may justify deeper planning or a separate planning pass.
 
-For a `size-M` or `size-L` task the plan adds one line: the adjacent states of the changed behaviour (resume, complete, re-offer, new run) and the defect class with the other places that could carry the same defect, each checked or named. This keeps follow-up tasks for the same defect out of the backlog.
+For a `size-M` or `size-L` task the plan adds one line starting `Plan check:` (a note or plan line; `scripts/check-backlog.sh` flags a size-M/L task set Done without it, from 2026-11-30): the adjacent states of the changed behaviour (resume, complete, re-offer, new run) and the defect class with the other places that could carry the same defect, each checked or named. That includes a search for sibling copies of the changed pattern (`git grep` the changed string, command or format across scripts, tests, hooks, docs and the second repository, harness and product) with the result named; a fix that misses a sibling creates a follow-up chain (TASK-456 fixed `session-start.sh` but missed `retro-run.py`, TASK-476). This keeps follow-up tasks for the same defect out of the backlog.
 
 An AC that only later real use can prove (a hook firing in a real session, a skill step that ran) gets a usage probe marker when the task is written (`docs/agent/PROBES.md`).
 
@@ -128,7 +128,7 @@ An AC that can only be proven by later real use may carry a usage probe (`[probe
 
 Use the repository's existing completion mechanism to record what changed and the evidence that supports completion. Prefer concise, reproducible evidence over long descriptions of everything the agent did.
 
-At close, add one note line `Outcome: corrections=N rework=Nmin defects=N` (user corrections after acceptance proposals, rework minutes, defects found later; write `unknown` for any value you cannot tell). `scripts/retro-metrics.sh` counts these lines and reports tasks without one as unrecorded.
+At close, add one note line `Outcome: corrections=N rework=Nmin defects=N` (user corrections after acceptance proposals, rework minutes, defects found later; write `unknown` for any value you cannot tell). `scripts/retro-metrics.sh` counts these lines and reports tasks without one as unrecorded. `defects=unknown` needs a wait-check: a `Wait:` note line (`scripts/wait-check.py` kinds) that makes the task show READY when the defect question can be answered; `scripts/check-backlog.sh` flags a Done task (from 2026-11-30) with `defects=unknown` and no `Wait:` line.
 
 ### 1.7 Propose follow-up tasks, do not hide or silently create them
 

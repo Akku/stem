@@ -24,6 +24,9 @@ if [ $# -gt 0 ]; then
     [ "${#il}" -ge "${STEM_INTENT_MIN:-10}" ] || noint+=("$(awk -F': ' '/^id:/{print $2; exit}' "$f")")
   done
 fi
+# TASK-444/TASK-334: for tasks set Done on or after STEM_PLAN_CHECK_SINCE (default 2026-11-30): a size-M/L task needs a 'Plan check:' line
+# (adjacent states, defect class, sibling-copy search; R-LIFECYCLE plan rules) and defects=unknown in the Outcome line needs a 'Wait:' line (wait-check).
+since_pc=${STEM_PLAN_CHECK_SINCE:-2026-11-30}
 for f in "${files[@]}"; do
   [ -f "$f" ] || continue
   [ "$(status_of "$f")" = "Done" ] || continue
@@ -42,6 +45,11 @@ for f in "${files[@]}"; do
   if [ -n "$cutoff" ] && ! grep -q '^Outcome:' "$f"; then
     upd=$(awk -F"'" '/^updated_date:/{print substr($2,1,16); exit}' "$f")
     if [ -n "$upd" ] && [ ! "$upd" \< "$cutoff" ]; then noout+=("$id"); fi
+  fi
+  upd_d=$(awk -F"'" '/^updated_date:/{print substr($2,1,10); exit}' "$f")
+  if [ -n "$upd_d" ] && [ ! "$upd_d" \< "$since_pc" ]; then
+    if grep -qE '^  - size-[ML]$' "$f" && ! grep -q '^Plan check:' "$f"; then echo "$id: size-M/L task Done without a 'Plan check:' line (adjacent states, defect class, search for sibling copies; R-LIFECYCLE plan rules)"; bad=1; fi
+    if grep -E '^Outcome:' "$f" | grep -q 'defects=unknown' && ! grep -q '^Wait:' "$f"; then echo "$id: Done with defects=unknown in the Outcome line and no 'Wait:' line (attach a wait-check, e.g. 'Wait: retros-since <date> 1 -- check defects')"; bad=1; fi
   fi
   for dep in $(awk '/^dependencies:/{d=1; next} d&&/^  - /{print $2; next} d{exit}' "$f"); do
     pre=$(echo "${dep%-*}" | tr 'A-Z' 'a-z'); n=${dep##*-}   # honours custom task prefixes and zero-padded ids

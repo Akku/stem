@@ -622,12 +622,28 @@ class RetroMetrics(SandboxRepo):
     def test_recent_done_task_without_outcome_line_is_reported(self):
         import datetime as dt
         now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M")
-        self.task(1, updated=now); self.task(2, updated=now, extra="Outcome: corrections=unknown rework=unknown defects=unknown")
+        self.task(1, updated=now); self.task(2, updated=now, extra="Outcome: corrections=unknown rework=unknown defects=unknown\nWait: retros-since 2026-12-01 1 -- check")
         self.task(3, updated="2020-01-01 10:00")
         r = run(["bash", "scripts/check-backlog.sh"], self.repo, self.env)
         self.assertEqual(r.returncode, 0)   # notice only
         self.assertIn("notice: 1 Done task(s)", r.stdout); self.assertIn("TASK-1", r.stdout)
         self.assertNotIn("TASK-2", r.stdout); self.assertNotIn("TASK-3", r.stdout)
+
+    def test_plan_check_and_unknown_defects_need_wait_line(self):  # TASK-444 AC#3, TASK-334 AC#3
+        d = self.repo / "backlog/tasks"
+        def task(n, labels, extra, updated="2026-12-01 10:00"):
+            (d / f"task-{n} - T{n}.md").write_text(f"---\nid: TASK-{n}\ntitle: T{n}\nstatus: Done\nupdated_date: '{updated}'\nlabels:\n  - {labels}\n---\n\n{extra}\n")
+        task(1, "size-M", "Outcome: corrections=0 rework=0min defects=0")                                   # no plan check: flagged
+        task(2, "size-M", "Plan check: adjacent states ok; defect class X; siblings searched\nOutcome: corrections=0 rework=0min defects=0")
+        task(3, "size-S", "Outcome: corrections=0 rework=0min defects=0")                                   # size-S exempt
+        task(4, "size-M", "Plan check: x\nOutcome: corrections=0 rework=0min defects=unknown")                # unknown, no wait: flagged
+        task(5, "size-S", "Outcome: corrections=0 rework=0min defects=unknown\nWait: retros-since 2026-12-01 1 -- check")
+        task(6, "size-L", "Outcome: corrections=0 rework=0min defects=0", updated="2026-11-29 10:00")      # before the cutoff: not reported
+        r = run(["bash", "scripts/check-backlog.sh"], self.repo, self.env)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("TASK-1: size-M/L task Done without a 'Plan check:' line", r.stdout)
+        self.assertIn("TASK-4: Done with defects=unknown", r.stdout)
+        for n in (2, 3, 5, 6): self.assertNotIn(f"TASK-{n}:", r.stdout)
 
     def test_outcome_since_file_hides_older_tasks(self):
         import datetime as dt
