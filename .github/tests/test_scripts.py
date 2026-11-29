@@ -520,6 +520,7 @@ class DependencyCheck(SandboxRepo):
             self.assertEqual(r.returncode, 1)
             self.assertIn(f"DEPENDENCY MISMATCH: backlog.md {v} installed, STEM expects {self.pin} ({word}", r.stdout)
             self.assertIn(f"only after their yes", r.stdout)
+            self.assertEqual("bring every other STEM project on this machine" in r.stdout, word == "older", v)  # upgrade order only before an upgrade (TASK-488)
             self.assertTrue(r.stdout.strip().endswith(f": npm i -g backlog.md@{self.pin}"), r.stdout)
 
     def test_missing_prints_install_command(self):

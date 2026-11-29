@@ -33,7 +33,10 @@ for n in $names; do
   elif [ -z "$have" ]; then
     msg="DEPENDENCY MISSING: $n not found; STEM expects $want."
   else
-    msg="DEPENDENCY MISMATCH: $n $have installed, STEM expects $want ($([ "$(printf '%s\n%s\n' "$have" "$want" | sort -V | tail -1)" = "$have" ] && echo newer || echo older) versions can break STEM scripts)."
+    dir=$([ "$(printf '%s\n%s\n' "$have" "$want" | sort -V | tail -1)" = "$have" ] && echo newer || echo older)
+    msg="DEPENDENCY MISMATCH: $n $have installed, STEM expects $want ($dir versions can break STEM scripts)."
+    # upgrade order (TASK-488): the tool is machine-wide, and projects on an older STEM still expect $have and misread the new tool's files
+    [ "$dir" = older ] && msg="$msg Before upgrading, bring every other STEM project on this machine to a STEM version that pins $want (stem-update), or they break and ask to switch back."
   fi
   echo "$msg Tell the user and switch only after their yes (affects every project on this machine)$([ -n "$fix" ] && echo ": $fix" || echo "; ask the user how they install $n")"
 done
