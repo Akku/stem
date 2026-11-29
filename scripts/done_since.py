@@ -17,7 +17,7 @@ def git(*args):
 
 def stamp(text):
     m = re.search(r"^updated_date: '([^']*)'", text, re.M) or re.search(r"^created_date: '([^']*)'", text, re.M)
-    return m.group(1)[:16] if m else ""
+    return m.group(1).replace("T", " ", 1)[:16] if m else ""   # both 'YYYY-MM-DD HH:MM' and 'YYYY-MM-DDTHH:MM:SSZ' (backlog.md >= 1.57)
 
 
 def utc(ts):

@@ -22,7 +22,8 @@ def front(text):
 
 def field(head, name):
     m = re.search(rf"^{name}: *'?([^'\n]*)'?", head, re.M)
-    return m.group(1).strip() if m else ""
+    v = m.group(1).strip() if m else ""
+    return v.replace("T", " ", 1)[:16] if name.endswith("_date") else v   # backlog.md >= 1.57: 'YYYY-MM-DDTHH:MM:SSZ'
 
 
 def labels(head):

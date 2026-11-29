@@ -82,10 +82,11 @@ echo; echo "## backlog"
 [ -f "$(dirname "$0")/dependency-check.sh" ] && bash "$(dirname "$0")/dependency-check.sh" 2>/dev/null
 if command -v backlog >/dev/null 2>&1 && { [ -d backlog ] || [ -d .backlog ]; }; then
   echo "milestones:"; backlog milestone list --plain 2>/dev/null | sed -n '/^Active/,/^Completed/p' | grep -v '^Completed' | head -8
-  echo "in progress:"; backlog task list -s "In Progress" --plain 2>/dev/null | head -15
-  # counts plus top 3 keep the start context small (TASK-164); the full list: backlog task list -s "To Do" --ready --plain
-  rd=$(backlog task list -s "To Do" --ready --plain 2>/dev/null | grep -E '^ *\[?.*TASK-[0-9]+ ')
-  echo "ready (unblocked, to do): $(printf '%s\n' "$rd" | grep -c TASK-) total, top 3 (full list: backlog task list -s \"To Do\" --ready --plain):"; printf '%s\n' "$rd" | head -3
+  # --sort priority: backlog.md 1.57 sorts by ordinal first by default (TASK-488); the status suffix it adds is dropped
+  echo "in progress:"; backlog task list -s "In Progress" --sort priority --plain 2>/dev/null | grep -E '^ *\[?.*TASK-[0-9]+ ' | sed 's/ (In Progress)\( (ac: [0-9]*\/[0-9]*)\)$/\1/' | head -15
+  # counts plus top 3 keep the start context small (TASK-164); the full list: backlog task list -s "To Do" --ready --sort priority --plain
+  rd=$(backlog task list -s "To Do" --ready --sort priority --plain 2>/dev/null | grep -E '^ *\[?.*TASK-[0-9]+ ' | sed 's/ (To Do)\( (ac: [0-9]*\/[0-9]*)\)$/\1/')
+  echo "ready (unblocked, to do): $(printf '%s\n' "$rd" | grep -c TASK-) total, top 3 (full list: backlog task list -s \"To Do\" --ready --sort priority --plain):"; printf '%s\n' "$rd" | head -3
 else
   echo "backlog not initialised (follow SETUP.md)"
 fi

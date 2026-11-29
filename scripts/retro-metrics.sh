@@ -98,7 +98,7 @@ echo "accepted tasks in period (Done, updated since $since local = $sinceutc UTC
 if [ "$m_ok" = 1 ]; then created_p=$m_created_p; else
 created_p=0
 for f in "${files[@]}"; do
-  c=$(awk -F"'" '/^created_date:/{print substr($2,1,16); exit}' "$f")
+  c=$(awk -F"'" '/^created_date:/{s=$2; sub(/T/, " ", s); print substr(s,1,16); exit}' "$f")
   [ -n "$c" ] && { [ "$c" \> "$sinceutc" ] || [ "$c" = "$sinceutc" ]; } && created_p=$((created_p+1))
 done
 fi

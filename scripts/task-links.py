@@ -3,7 +3,7 @@
 so the user can open any mentioned task without relying on the agent to write the link. Display only: the transcript and
 the model keep the original text.
 
-Link target per ID (only IDs whose file exists in backlog/tasks, backlog/completed or backlog/drafts are linked):
+Link target per ID (only IDs whose file exists in backlog/tasks, backlog/completed, backlog/archive/tasks or backlog/drafts are linked):
   task, Backlog.md browser for this project reachable  -> http://localhost:<port>/tasks/task-n
   otherwise, and every draft (the browser has no draft page) -> relative link to the task file
 Port: env STEM_BACKLOG_PORT, else the line "<project folder name>=<port>" in .backlog-ports in the project's parent folder
@@ -75,7 +75,7 @@ def browser_base(root):
 
 def find_file(root, kind, num):
     prefix = ("task-" if kind == "TASK" else "draft-") + num + " - "
-    for sub in (("tasks", "completed") if kind == "TASK" else ("drafts",)):
+    for sub in (("tasks", "completed", "archive/tasks") if kind == "TASK" else ("drafts",)):  # archive/tasks: backlog.md 1.57+ (TASK-488)
         try:
             for fn in os.listdir(os.path.join(root, "backlog", sub)):
                 if fn.startswith(prefix) and fn.endswith(".md"): return "backlog/%s/%s" % (sub, fn)

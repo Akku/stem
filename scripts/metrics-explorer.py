@@ -32,10 +32,10 @@ def ts(s):
     except ValueError: return None
 
 def local_ts(v):
-    """Backlog.md dates are local 'YYYY-MM-DD HH:MM'; ISO with Z or offset is taken as given."""
+    """Backlog.md dates are UTC: 'YYYY-MM-DD HH:MM' (up to 1.56) or 'YYYY-MM-DDTHH:MM:SSZ' (1.57+); an offset is taken as given."""
     try: t = dt.datetime.fromisoformat(str(v or "").strip().replace("Z", "+00:00"))
     except ValueError: return None
-    return (t if t.tzinfo else t.astimezone()).astimezone(dt.timezone.utc)
+    return (t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)).astimezone(dt.timezone.utc)
 
 def iso(t): return t.strftime("%Y-%m-%dT%H:%M:%SZ") if t else None
 

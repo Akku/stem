@@ -11,9 +11,10 @@ days=${STEM_OUTCOME_DAYS:-7}; noout=()   # notice only (exit code unaffected, so
 cutoff=$(date -u -d "$days days ago" '+%Y-%m-%d %H:%M' 2>/dev/null || date -u -v-"${days}"d '+%Y-%m-%d %H:%M' 2>/dev/null || true)
 # Optional start date (file docs/agent/outcome-since, "YYYY-MM-DD"): tasks closed before it are never reported, so old tasks need no backfill.
 if [ -f docs/agent/outcome-since ]; then since=$(head -1 docs/agent/outcome-since | tr -d ' \r'); [ -n "$cutoff" ] && [ "$since 00:00" \> "$cutoff" ] && cutoff="$since 00:00"; fi
-# Duplicate task IDs (e.g. two sessions or two projects creating the same number): always checked across all tasks.
-dups=$(awk -F': ' '/^id:/{print tolower($2)}' backlog/tasks/*.md 2>/dev/null | sort | uniq -d)
-for d in $dups; do echo "duplicate task id: $d"; bad=1; done
+# Duplicate task IDs (e.g. two sessions or two projects creating the same number): always checked across all tasks, including
+# archived and completed ones: backlog.md 1.57+ makes 'task list' and 'search' exit with an error while any duplicate exists (TASK-488).
+dups=$(awk -F': ' 'FNR==1{n=0} /^id:/&&!n{print tolower($2); n=1}' backlog/tasks/*.md backlog/archive/tasks/*.md backlog/completed/*.md 2>/dev/null | sort | uniq -d)
+for d in $dups; do echo "duplicate task id: $d (backlog.md 1.57+ refuses 'task list' until repaired: 'backlog doctor' previews a repair)"; bad=1; done
 # Intent line (R-LIFECYCLE 1.1): notice only; checked just for task files named on the command line (staged files in the pre-commit hook), never for the default all-tasks run.
 noint=()
 if [ $# -gt 0 ]; then
@@ -46,7 +47,7 @@ for f in "${files[@]}"; do
   done < <(sed -n '/<!-- AC:BEGIN -->/,/<!-- AC:END -->/p' "$f" | grep '^- \[ \] #')
   if [ "$open" -gt 0 ]; then echo "$id: Done with $open unchecked box(es) (an AC only later real use can prove: usage probe, docs/agent/PROBES.md)"; bad=1; fi
   if [ -n "$cutoff" ] && ! grep -q '^Outcome:' "$f"; then
-    upd=$(awk -F"'" '/^updated_date:/{print substr($2,1,16); exit}' "$f")
+    upd=$(awk -F"'" '/^updated_date:/{s=$2; sub(/T/, " ", s); print substr(s,1,16); exit}' "$f")
     if [ -n "$upd" ] && [ ! "$upd" \< "$cutoff" ]; then noout+=("$id"); fi
   fi
   upd_d=$(awk -F"'" '/^updated_date:/{print substr($2,1,10); exit}' "$f")

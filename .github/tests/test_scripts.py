@@ -2308,5 +2308,59 @@ class DoneSinceBatch(SandboxRepo):
         self.assertIn("## backlog check", r.stdout)
 
 
+def load_script(name):
+    import importlib.util, sys
+    if str(SCRIPTS) not in sys.path: sys.path.insert(0, str(SCRIPTS))  # task-links imports hooklib
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_").removesuffix(".py"), SCRIPTS / name)
+    mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); return mod
+
+
+class Backlog157(SandboxRepo):
+    """TASK-488: backlog.md 1.57 writes 'YYYY-MM-DDTHH:MM:SSZ' (older tasks keep 'YYYY-MM-DD HH:MM'), archives to backlog/archive/tasks,
+    refuses 'task list' on duplicate IDs and sorts by ordinal by default. Both timestamp formats must compare alike."""
+    ds = DoneSinceBatch.ds
+    def test_done_since_accepts_both_timestamp_formats(self):
+        self.task(1, updated="2026-10-30T10:00:00Z"); self.task(2, updated="2026-10-30 10:00")  # untracked: the updated_date decides
+        for py in (True, False):
+            self.assertEqual(self.ds("2026-10-30 09:59", py), ["backlog/tasks/task-1 - T1.md", "backlog/tasks/task-2 - T2.md"], py)
+            self.assertEqual(self.ds("2026-10-30 10:01", py), [], py)  # same day, later: the 'T' must not sort after the space
+
+    def test_outcome_notice_uses_normalised_iso_stamp(self):
+        import datetime as dt
+        now = dt.datetime.now(dt.timezone.utc)
+        self.task(1, updated=(now - dt.timedelta(days=7, minutes=5)).strftime("%Y-%m-%dT%H:%M:%SZ"))  # just outside the 7-day window
+        self.task(2, updated=(now - dt.timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+        out = run(["bash", "scripts/check-backlog.sh"], self.repo, self.env).stdout
+        self.assertIn("lack an Outcome line", out); self.assertIn("TASK-2", out); self.assertNotIn("TASK-1 ", out + " ")
+
+    def test_duplicate_id_in_archive_is_reported(self):
+        self.task(3); (self.repo / "backlog/archive/tasks").mkdir(parents=True)
+        (self.repo / "backlog/archive/tasks/task-3 - Old.md").write_text("---\nid: TASK-3\ntitle: Old\nstatus: To Do\n---\n")
+        r = run(["bash", "scripts/check-backlog.sh"], self.repo, self.env)
+        self.assertEqual(r.returncode, 1); self.assertIn("duplicate task id: task-3 ", r.stdout); self.assertIn("backlog doctor", r.stdout)
+
+    def test_wait_check_and_metrics_read_both_formats_as_utc(self):
+        wc, me = load_script("wait-check.py"), load_script("metrics-explorer.py")
+        self.assertEqual(wc.field("updated_date: '2026-11-29T20:26:18Z'\n", "updated_date"), "2026-11-29 20:26")
+        self.assertEqual(wc.field("updated_date: '2026-11-29 20:26'\n", "updated_date"), "2026-11-29 20:26")
+        self.assertEqual(me.local_ts("2026-11-29 20:26"), me.local_ts("2026-11-29T20:26:00Z"))  # backlog.md writes UTC in both formats
+
+    def test_task_links_find_archived_task(self):
+        tl = load_script("task-links.py")
+        (self.repo / "backlog/archive/tasks").mkdir(parents=True); (self.repo / "backlog/archive/tasks/task-9 - Renamed.md").write_text("x")
+        self.assertEqual(tl.find_file(str(self.repo), "TASK", "9"), "backlog/archive/tasks/task-9 - Renamed.md")
+
+    def test_session_start_sorts_by_priority_and_drops_status_suffix(self):
+        (self.nogh / "backlog").write_text(
+            "#!/bin/sh\ncase \"$*\" in\n"
+            "  *'--sort priority'*'In Progress'*|*'In Progress'*'--sort priority'*) printf 'Tasks (sorted by priority):\\n  [HIGH] TASK-2 - B (In Progress) (ac: 0/1)\\n' ;;\n"
+            "  *'--sort priority'*) printf 'Tasks (sorted by priority):\\n  [HIGH] TASK-5 - E (To Do) (ac: 0/2)\\n  TASK-4 - D (To Do) (ac: 0/1)\\n' ;;\n"
+            "esac\nexit 0\n")
+        out = run(["bash", "scripts/session-start.sh"], self.repo, {**self.env, "STEM_OFFLINE": "1"}).stdout
+        self.assertIn("in progress:\n  [HIGH] TASK-2 - B (ac: 0/1)\n", out)
+        self.assertIn("ready (unblocked, to do): 2 total", out); self.assertIn("  [HIGH] TASK-5 - E (ac: 0/2)\n  TASK-4 - D (ac: 0/1)\n", out)
+        self.assertNotIn("sorted by priority", out)
+
+
 if __name__ == "__main__":
     import shard; shard.main()

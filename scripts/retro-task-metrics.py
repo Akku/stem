@@ -21,7 +21,7 @@ def first(text, key, sep=": "):   # awk -F': ' '/^key:/{print $2; exit}'
 def date_field(text, key, n):   # awk -F"'" '/^key:/{print substr($2,1,n); exit}'
     m = re.search(r"^" + key + r":.*$", text, re.M)
     parts = m.group(0).split("'") if m else []
-    return parts[1][:n] if len(parts) > 1 else ""
+    return parts[1].replace("T", " ", 1)[:n] if len(parts) > 1 else ""   # backlog.md >= 1.57 writes 'YYYY-MM-DDTHH:MM:SSZ'
 
 
 def title(text):

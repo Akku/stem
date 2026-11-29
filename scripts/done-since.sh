@@ -9,8 +9,8 @@ _DS_SINCE="" _DS_LIST="" _DS_READY=0
 _done_since_file() {
   local f=$1 since=$2 u c
   grep -q '^status: Done' "$f" || return 1
-  u=$(awk -F"'" '/^updated_date:/{print substr($2,1,16); exit}' "$f")
-  [ -n "$u" ] || u=$(awk -F"'" '/^created_date:/{print substr($2,1,16); exit}' "$f")
+  u=$(awk -F"'" '/^updated_date:/{s=$2; sub(/T/, " ", s); print substr(s,1,16); exit}' "$f")
+  [ -n "$u" ] || u=$(awk -F"'" '/^created_date:/{s=$2; sub(/T/, " ", s); print substr(s,1,16); exit}' "$f")
   [ -z "$since" ] && return 0
   [[ "$u" < "$since" ]] && return 1   # cheap prefilter: a Done transition always bumps updated_date
   if [ -n "$(git log -1 --format=%H -- "$f" 2>/dev/null)" ] && git diff --quiet HEAD -- "$f" 2>/dev/null; then
