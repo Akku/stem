@@ -3,6 +3,7 @@
 Newest first. Projects read the entries newer than their `STEM_VERSION` (see `stem-update` skill). Each entry: what changed and who benefits; renames and removals get a `Migration:` line (what to rename or delete) that `stem-update` carries out.
 
 ## Unreleased
+- **Task-link hook also links `doc-n` and `decision-n`:** `scripts/task-links.py` turns Backlog.md document and decision IDs in the shown reply into links (browser pages `/documentation/doc-n` and `/decisions/decision-n` when the project's browser answers, else the file; no file, no link). Migration: copy `scripts/task-links.py`.
 - **STEM requires backlog.md 1.57.4; the 1.53.0 migration window is closed:** `scripts/dependencies` no longer has the `backlog.md:also 1.53.0` line, so a machine still on 1.53.0 gets the mismatch line at session start. Switch the CLI once (it changes it for every project on the machine, so only after the user's yes): `brew uninstall backlog-md` if installed that way, then `npm install -g backlog.md@1.57.4`. Migration: copy `scripts/dependencies` (STEM-owned) after your projects run 2.3.0.
 
 ## 2.3.0

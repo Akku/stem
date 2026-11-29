@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MessageDisplay hook (Claude Code): turns TASK-n, TASK-n.m and DRAFT-n in the agent's shown reply into clickable links,
+"""MessageDisplay hook (Claude Code): turns TASK-n, TASK-n.m, DRAFT-n, doc-n and decision-n in the agent's shown reply into clickable links,
 so the user can open any mentioned task without relying on the agent to write the link. Display only: the transcript and
 the model keep the original text.
 
@@ -18,15 +18,16 @@ IDs and paths already inside a markdown link or URL. Any error shows the origina
 import json, os, re, sys, tempfile, time, urllib.parse, urllib.request, zlib
 import hooklib
 
-ID = re.compile(r"(?<![\w\-\[.])(TASK|DRAFT)-(\d+(?:\.\d+)?)(?!\w|-\d|\.\d|\.[A-Za-z]{1,5}\b|\]\()")
+ID = re.compile(r"(?<![\w\-\[.])(TASK|DRAFT|doc|decision)-(\d+(?:\.\d+)?)(?!\w|-\d|\.\d|\.[A-Za-z]{1,5}\b|\]\()")
 # inline code made only of IDs and separators (`TASK-1/TASK-2`) is linked piece by piece as code
-CODE_IDS = re.compile(r"`((?:TASK|DRAFT)-\d+(?:\.\d+)?(?:[\s/,;+&|]+(?:TASK|DRAFT)-\d+(?:\.\d+)?)*)`")
+CODE_IDS = re.compile(r"`((?:TASK|DRAFT|doc|decision)-\d+(?:\.\d+)?(?:[\s/,;+&|]+(?:TASK|DRAFT|doc|decision)-\d+(?:\.\d+)?)*)`")
 # path candidates; kept only with a slash or an extension and when the file exists
 PATH = re.compile(r"(?<![\w/.\-\[`~@:\\])((?:\.{1,2}/|/)?[\w\-][\w.\-]*(?:/[\w.\-]+)*)(:\d+)?")
-TASK_FILE = re.compile(r"(TASK|DRAFT)-(\d+(?:\.\d+)?)\.md")
+TASK_FILE = re.compile(r"(TASK|DRAFT|doc|decision)-(\d+(?:\.\d+)?)\.md")
 # spans that must stay untouched: inline code, markdown links/images, bare URLs
 SKIP = re.compile(r"`[^`\n]*`|!?\[[^\]\n]{0,300}\][(\[][^)\]\n]{0,500}[)\]]|<?https?://[^\s>)]+>?")
 CACHE_SECONDS = 60
+BROWSER_PAGE = {"TASK": "tasks", "doc": "documentation", "decision": "decisions"}  # Backlog.md browser routes
 
 
 def project_name(root):
@@ -74,8 +75,9 @@ def browser_base(root):
 
 
 def find_file(root, kind, num):
-    prefix = ("task-" if kind == "TASK" else "draft-") + num + " - "
-    for sub in (("tasks", "completed", "archive/tasks") if kind == "TASK" else ("drafts",)):  # archive/tasks: backlog.md 1.57+ (TASK-488)
+    prefix = kind.lower() + "-" + num + " - "
+    subs = {"TASK": ("tasks", "completed", "archive/tasks"), "DRAFT": ("drafts",), "doc": ("docs",), "decision": ("decisions",)}[kind]  # archive/tasks: backlog.md 1.57+ (TASK-488)
+    for sub in subs:
         try:
             for fn in os.listdir(os.path.join(root, "backlog", sub)):
                 if fn.startswith(prefix) and fn.endswith(".md"): return "backlog/%s/%s" % (sub, fn)
@@ -94,9 +96,10 @@ def linkify(text, root, base_fn):
         if key not in files: files[key] = find_file(root, kind, num)
         path = files[key]
         if not path: return None
-        if kind == "TASK":
+        page = BROWSER_PAGE.get(kind)  # drafts have no browser page
+        if page:
             if not base: base.append(base_fn(root))
-            if base[0]: return "%s/tasks/task-%s" % (base[0], num)
+            if base[0]: return "%s/%s/%s-%s" % (base[0], page, kind.lower(), num)
         return urllib.parse.quote(path)
 
     def path_url(token, line=""):
@@ -138,8 +141,8 @@ def linkify(text, root, base_fn):
             pm = re.fullmatch(r"`([^`\s]+?)(:\d+)?`", span)
             url = pm and path_url(pm.group(1), pm.group(2) or "")
             return "[`%s%s`](%s)" % (pm.group(1), pm.group(2) or "", url) if url else span
-        parts = re.split(r"((?:TASK|DRAFT)-\d+(?:\.\d+)?)", m.group(1))
-        urls = [target(*re.match(r"(TASK|DRAFT)-(.+)", p).groups()) for p in parts[1::2]]
+        parts = re.split(r"((?:TASK|DRAFT|doc|decision)-\d+(?:\.\d+)?)", m.group(1))
+        urls = [target(*re.match(r"(TASK|DRAFT|doc|decision)-(.+)", p).groups()) for p in parts[1::2]]
         if not all(urls): return span
         return "".join("[`%s`](%s)" % (p, urls[i // 2]) if i % 2 else p for i, p in enumerate(parts))
 
@@ -172,7 +175,7 @@ def transform(delta, root, state, base_fn=browser_base):
 def main():
     data = hooklib.read_input()
     delta = data.get("delta")
-    if not isinstance(delta, str) or not re.search(r"[`~./]|TASK-|DRAFT-", delta): return
+    if not isinstance(delta, str) or not re.search(r"[`~./]|TASK-|DRAFT-|doc-|decision-", delta): return
     root = os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd") or os.getcwd()
     if not os.path.isdir(os.path.join(root, "backlog")): return
     mid = re.sub(r"\W", "", str(data.get("message_id") or ""))[:64]

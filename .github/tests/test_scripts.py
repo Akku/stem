@@ -1200,7 +1200,9 @@ class TaskLinks(Sandbox):
     def setUp(self):
         super().setUp()
         self.proj = self.tmp / "proj"
-        for sub in ("tasks", "drafts", "completed"): (self.proj / "backlog" / sub).mkdir(parents=True)
+        for sub in ("tasks", "drafts", "completed", "docs", "decisions"): (self.proj / "backlog" / sub).mkdir(parents=True)
+        (self.proj / "backlog/docs/doc-6 - Design.md").write_text("x")
+        (self.proj / "backlog/decisions/decision-11 - Pick.md").write_text("x")
         (self.proj / "backlog" / "config.yml").write_text('project_name: "Demo"\ndefault_port: 1\n')
         (self.proj / "backlog/tasks/task-7 - Seven.md").write_text("x")
         (self.proj / "backlog/tasks/task-7.1 - Sub.md").write_text("x")
@@ -1235,6 +1237,16 @@ class TaskLinks(Sandbox):
         out = self.hook("TASK-7 and DRAFT-2", port)
         self.assertIn("[TASK-7](http://localhost:%d/tasks/task-7)" % port, out)
         self.assertIn("[DRAFT-2](backlog/drafts/", out)  # the browser has no draft page
+
+    def test_doc_and_decision_links(self):
+        out = self.hook("See doc-6, `decision-11` and doc-99.")
+        self.assertIn("[doc-6](backlog/docs/doc-6%20-%20Design.md)", out)
+        self.assertIn("[`decision-11`](backlog/decisions/decision-11%20-%20Pick.md)", out)
+        self.assertIn("doc-99.", out); self.assertNotIn("[doc-99]", out)  # no file, no link
+        port = self.serve("Demo")
+        out = self.hook("doc-6 and decision-11", port)
+        self.assertIn("[doc-6](http://localhost:%d/documentation/doc-6)" % port, out)
+        self.assertIn("[decision-11](http://localhost:%d/decisions/decision-11)" % port, out)
 
     def test_other_projects_browser_is_not_used(self):
         port = self.serve("Other")
