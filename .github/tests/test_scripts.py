@@ -523,6 +523,13 @@ class DependencyCheck(SandboxRepo):
             self.assertEqual("bring every other STEM project on this machine" in r.stdout, word == "older", v)  # upgrade order only before an upgrade (TASK-488)
             self.assertTrue(r.stdout.strip().endswith(f": npm i -g backlog.md@{self.pin}"), r.stdout)
 
+    def test_also_version_is_accepted_silently(self):  # TASK-488: migration window, the main entry stays the install version
+        (self.repo / "scripts/dependencies").write_text("backlog.md 2.0.0 backlog --version\nbacklog.md:also 1.5.0\n")
+        self.fake("1.5.0"); self.assertEqual((self.check().returncode, self.check().stdout), (0, ""))
+        self.assertEqual(self.check("--version", "backlog.md").stdout.strip(), "2.0.0")
+        self.fake("1.4.0"); r = self.check()
+        self.assertIn("STEM expects 2.0.0", r.stdout); self.assertIn("npm i -g backlog.md@2.0.0", r.stdout)
+
     def test_missing_prints_install_command(self):
         r = self.check()
         self.assertEqual(r.returncode, 1)
