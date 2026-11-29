@@ -28,7 +28,7 @@ Sort every decision you find. It is a **pre-decided assumption**, not a question
 - splitting a task that is too large into smaller tasks inside the milestone;
 - skipping tasks labelled `waiting` (and tasks that wait for one);
 - additive data changes that delete and rewrite nothing (a new field, the old one kept).
-It stays a **question** when it touches permissions or ownership (who may do what), an interface or module boundary, real data the project does not hold, the user's taste, money (running cost, paid services) or an invariant, or when the frame puts it under "Must come back". When unsure, ask.
+It stays a **question** when it touches permissions or ownership (who may do what), an interface or module boundary, real data the project does not hold, the user's taste, money (running cost, paid services), an invariant, or a choice that would meet an acceptance criterion with less than it says (narrowing), or when the frame puts it under "Must come back". When unsure, ask.
 The user sees all pre-decided assumptions at once as one numbered list and only vetoes; a vetoed one becomes a question.
 
 Not questions (`SWEEP_NOT_QUESTIONS` in `scripts/tron.py` repeats this in the brief):

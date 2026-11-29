@@ -698,6 +698,8 @@ def unfounded_assumptions(text):
 
 
 FINDING_KINDS = ("defect", "invariant", "not_verifiable", "placeholder", "risk")
+# TASK-416 (TASK-415 row 16): a flag against a reversible frame item ('May decide alone') goes to the report and does not block
+REVERSIBLE_CONFLICT = "reversible frame item"
 
 
 def parse_verdict(text, expected_acs=None):
@@ -714,6 +716,11 @@ def parse_verdict(text, expected_acs=None):
         lists = {k: d.get(k) if d.get(k) is not None else [] for k in ("findings", "assumption_flags", "checked")}
         if any(not isinstance(v, list) or not all(isinstance(x, dict) for x in v) for v in lists.values()):
             continue
+        # the evaluator tags the conflict 'reversible frame item: <May decide alone line>'; one that also names an invariant or a
+        # 'Must come back' line stays blocking (fail-closed)
+        rev = [a for a in lists["assumption_flags"] if str(a.get("conflict", "")).strip().lower().startswith(REVERSIBLE_CONFLICT)
+               and not re.search(r"invariant|must come back|acceptance scenario", str(a.get("conflict", "")).lower()[len(REVERSIBLE_CONFLICT):])]
+        lists["assumption_flags"] = [a for a in lists["assumption_flags"] if a not in rev]
         for x in lists["findings"]:
             x["kind"] = str(x.get("kind") or "defect").strip().lower()
         if any(x["kind"] not in FINDING_KINDS for x in lists["findings"]):
@@ -727,7 +734,7 @@ def parse_verdict(text, expected_acs=None):
         verdict = d["verdict"]
         if risks and not lists["findings"] and not lists["assumption_flags"]:
             verdict = "pass"
-        found.append(dict(verdict=verdict, risks=risks, **lists))
+        found.append(dict(verdict=verdict, risks=risks, reversible_flags=rev, **lists))
     if not found:
         return None
     v = next((x for x in found if x["verdict"] == "fail"), found[-1])
@@ -833,6 +840,14 @@ def is_follow_up(title, text):
 
 
 ASSUMPTION_BASIS = re.compile(r"\(basis:\s*([^)]*?)\s*\)\s*$", re.I)
+
+
+def undo_note(root, line):
+    """TASK-416: '  [undo sha not found]' when an Assumption line names 'undo with git revert <sha>' and the sha is no commit; '' otherwise."""
+    m = re.search(r"git revert ([0-9a-f]{7,40})\b", line)
+    if m and subprocess.run(["git", "-C", str(root), "cat-file", "-e", m.group(1) + "^{commit}"], capture_output=True).returncode != 0:
+        return "  [undo sha not found]"
+    return ""
 
 
 def assumption_basis(line):
@@ -1049,7 +1064,7 @@ def evaluate(root, tron, journal, jpath, target, base, g, task_ids, intent, abor
             break
     none = not verdict
     if none:
-        verdict = {"verdict": None, "assumption_flags": [], "checked": [], "findings": []}
+        verdict = {"verdict": None, "assumption_flags": [], "reversible_flags": [], "checked": [], "findings": []}
     n = sum(1 for f in (root / JOURNAL_DIR).glob(f"verdict-{journal['run_id']}-{target}-*.json")) + 1
     vpath = root / JOURNAL_DIR / f"verdict-{journal['run_id']}-{target}-{n}.json"
     vpath.write_text(json.dumps(dict(verdict, target=target, at=now(), denied=entry.get("denied"), tail=(text or "")[-2000:]), indent=1) + "\n")
@@ -1116,7 +1131,7 @@ def write_risk_drafts(root, target, risks, journal):
         git_ok(root, "commit", "-q", "-m", f"Tron run: {target} evaluator risk finding(s) written as draft task(s)")  # target may be 'milestone'
 
 
-DOCTOR_VERDICTS = ("retry_with_hint", "split_task", "environment_problem", "needs_user")
+DOCTOR_VERDICTS = ("retry_with_hint", "split_task", "environment_problem", "needs_user", "decide_and_continue")
 
 
 def parse_doctor(text):
@@ -1129,7 +1144,7 @@ def parse_doctor(text):
             continue
         if not isinstance(d, dict) or d.get("verdict") not in DOCTOR_VERDICTS or not str(d.get("diagnosis") or "").strip():
             continue
-        if any(re.fullmatch(r"<.*>", str(d.get(k) or "").strip(), re.S) for k in ("diagnosis", "hint", "question")):
+        if any(re.fullmatch(r"<.*>", str(d.get(k) or "").strip(), re.S) for k in ("diagnosis", "hint", "question", "decision", "basis")):
             continue  # the unfilled template placeholder
         v = d["verdict"]
         subs = d.get("subtasks")
@@ -1137,6 +1152,8 @@ def parse_doctor(text):
             continue
         if v == "needs_user" and not str(d.get("question") or "").strip():
             continue
+        if v == "decide_and_continue" and not all(str(d.get(k) or "").strip() for k in ("decision", "basis")):
+            continue  # TASK-416: the decision and the frame line or precedent it rests on are both required
         if v == "environment_problem" and d.get("missing") is not None and not isinstance(d["missing"], str):
             continue
         so = d.get("split_out")  # TASK-373: optional, the ACs that wait for the answer while the rest is built now
@@ -1819,6 +1836,8 @@ def build_report(root, journal, tron):
             out.append(f"  - {fi.get('ac', '-')} at {fi.get('location', '?')}: {fi.get('scenario', '')}")
         for a in v.get("assumption_flags", []):
             out.append(f"  - assumption conflict: {a.get('assumption', '?')} ({a.get('conflict', '?')})")
+        for a in v.get("reversible_flags", []):  # TASK-416: info for the user, did not block
+            out.append(f"  - assumption on a reversible frame item (did not block; revert it if you disagree): {a.get('assumption', '?')} ({a.get('conflict', '?')})")
     for x in journal.get("risk_notes", []):
         out.append(f"- risk (report only, touches no 'Must come back' line) {x['target']} at {x['location']}: {x['scenario']}")
     if not vfiles and not journal.get("risk_notes"):
@@ -1830,10 +1849,13 @@ def build_report(root, journal, tron):
         b = assumption_basis(a)
         p = ruled_by(a, precs) if (b or "none").lower() == "none" else None
         key = f"none, already ruled by {p} (info)" if p else b.lower() if b and b.lower() == "none" else (b or "none")
-        groups.setdefault(key, []).append(a if b is not None else a + "  [no basis named]")
+        groups.setdefault(key, []).append((a if b is not None else a + "  [no basis named]") + undo_note(root, a))
     for b in sorted(groups, key=lambda k: (k != "none", k)):
         out += [f"Basis: {b}" + (" (needs your ruling)" if b == "none" else "")] + [f"- {a}" for a in groups[b]] + [""]
     out += [] if al else ["(none recorded)"]
+    dd = journal.get("doctor_decisions", [])
+    if dd:  # TASK-416: reversible questions the Doctor decided instead of blocking
+        out += ["", "## Decided by the Doctor (revert the repair commit if you disagree)", ""] + [f"- {x['task']}: {x['decision']} (basis: {x['basis']})" for x in dd]
     out += ["", "## Blocked tasks", ""]
     for i in blk:
         v = tasks[i]
@@ -2433,6 +2455,18 @@ def run_loop(root, tron, args, milestone, jpath, run_id, ctx=None):
                     persist()
                 if v == "retry_with_hint":
                     pass
+                elif v == "decide_and_continue":
+                    # TASK-416 (TASK-415 row 6): a reversible question with a good recommendation: the Doctor decides, the repair session builds it
+                    # as its own commit and the task goes on; the report lists the decision. Also releases a worker's block on purpose.
+                    dec, basis = clip(str(dv["decision"]).strip(), 300), clip(str(dv["basis"]).strip(), 120)
+                    journal.setdefault("doctor_decisions", []).append({"task": task_id, "decision": dec, "basis": basis})
+                    ladder.append({"step": "doctor decided", "result": clip(dec, 150)})
+                    hint = ("The Doctor decided this question for you (basis: " + basis + "): " + dec + ". It is reversible and inside the decision frame, so build it now. "
+                            "Make the decided change its own commit, then add to the task notes: 'Assumption: " + clip(dec, 120) + " (basis: " + basis + "); undo with git revert <sha>' "
+                            "with that commit's sha. If you blocked the task or wrote a draft question for this, set the task back to In Progress and archive that draft. "
+                            "Diagnosis: " + dv["diagnosis"])
+                    limit, stall, last_sig = max(limit, repairs + 1), None, None
+                    persist()
                 elif v == "environment_problem" and str(dv.get("missing") or "").strip():
                     # TASK-394: a known missing piece (service, tool, data) in the run environment: no repair session can add it, so block at once
                     miss = clip(str(dv["missing"]).strip(), 120)
@@ -2587,7 +2621,9 @@ def decision_prompt(root):
     return ("\n\nDecision frame (docs/agent/DECISION_FRAME.md and the user's precedents; already here, no need to open the files). "
             "A decision under 'May decide alone' or covered by a precedent is yours: take the option you would recommend, record "
             "'Assumption: <decision> (basis: <frame line or P-n>)' in the task notes and go on; never block the task or write a draft "
-            "question for it. Only an item under 'Must come back' or an invariant stops the task.\n\n" + frame
+            "question for it. Make a decision that changes the code its own commit (message starts 'decision:') and end the notes line with "
+            "'; undo with git revert <sha>' (that commit's sha), so the user can take it back with one command. Only an item under "
+            "'Must come back' or an invariant stops the task; so does anything that would meet an AC with less than it says.\n\n" + frame
             + ("\n\n## Precedents\n" + "\n".join(prec) if prec else ""))
 
 

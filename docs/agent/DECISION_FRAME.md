@@ -15,7 +15,7 @@ Default list; setup and each milestone approval adjust it. The runner and the ag
 - Additive, internal, backward-compatible interfaces (record `Decision: ...`, `R-DESIGN`).
 
 ## Must come back (draft question, task Blocked)
-- Scope change: a task needs more or other than its acceptance criteria say.
+- Scope change: a task needs more or other than its acceptance criteria say, or would meet an AC with less than it says (narrowing).
 - New running cost, paid service or new dependency with a licence or network need.
 - New external recipient of data (upload, API, analytics, email).
 - Data loss: deletion, overwrite or migration that cannot be undone.

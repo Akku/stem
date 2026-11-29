@@ -545,7 +545,7 @@ They should stop or escalate when:
 - a configured cost/iteration limit is reached.
 
 `BLOCKED` is a valid outcome. Autonomy does not authorize inventing missing product decisions.
-**In a Tron run** (`R-TRON`) the decision frame (`docs/agent/DECISION_FRAME.md`) comes before stop-and-ask: a reversible choice inside the task's ACs is decided and recorded (`Assumption: ... (basis: ...)`), not asked; a missing basis is allowed and the report lists it for the user. The frame's 'Must come back' items and invariants still stop the task (draft question, Blocked).
+**In a Tron run** (`R-TRON`) the decision frame (`docs/agent/DECISION_FRAME.md`) comes before stop-and-ask: a reversible choice inside the task's ACs is decided and recorded (`Assumption: ... (basis: ...)`), not asked; a missing basis is allowed and the report lists it for the user. A decision that changes code is its own `decision:` commit and the notes line ends with `; undo with git revert <sha>`. The frame's 'Must come back' items (AC narrowing included) and invariants still stop the task (draft question, Blocked).
 <!-- RULE:R-AUTONOMY:END -->
 
 <!-- RULE:R-LEARNING:START -->

@@ -738,7 +738,7 @@ class Tron(unittest.TestCase):
         prompts = [c["prompt"] for c in self.calls() if c["task"].startswith("TASK-")]
         self.assertTrue(prompts)
         for p in prompts:
-            for needle in ("never block the task", "## May decide alone\n- Naming.", "## Must come back\n- Release.", "P-1 | 2026-11-25 | naming"):
+            for needle in ("never block the task", "undo with git revert <sha>", "## May decide alone\n- Naming.", "## Must come back\n- Release.", "P-1 | 2026-11-25 | naming"):
                 self.assertIn(needle, p)
             self.assertNotIn("Default list.", p); self.assertNotIn("Format: `P-", p)
 
@@ -1403,6 +1403,42 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         self.assertEqual(m.parse_doctor(blk(a) + blk(a))["verdict"], "needs_user")
         self.assertIsNone(m.parse_doctor(blk(a) + "quoted:" + blk(b)))
         self.assertIsNone(m.parse_doctor(blk(dict(a, diagnosis="<cause, 2-5 sentences>"))))
+
+    def test_doctor_decide_and_continue_needs_decision_and_basis(self):  # TASK-416 AC#4
+        sys.path.insert(0, str(ROOT / "scripts")); import tron
+        blk = lambda d: "```json\n" + json.dumps(d) + "\n```\n"
+        ok = {"verdict": "decide_and_continue", "diagnosis": "d", "decision": "use kebab-case", "basis": "P-1"}
+        self.assertEqual(tron.parse_doctor(blk(ok))["verdict"], "decide_and_continue")
+        self.assertIsNone(tron.parse_doctor(blk(dict(ok, basis=""))))
+        self.assertIsNone(tron.parse_doctor(blk({k: v for k, v in ok.items() if k != "decision"})))
+
+    def test_doctor_decide_and_continue_releases_a_worker_block_and_repairs_with_the_decision(self):  # TASK-416 AC#4
+        self.with_doctor({"TASK-1": [{"verdict": "decide_and_continue", "diagnosis": "x is reversible", "decision": "take option a", "basis": "frame: choice between equal options"}]})
+        self.behavior({"TASK-1": "draft_block"})
+        self.tron("run", "--milestone", "m-1", "--max-tasks", "1")
+        j = self.journal(); t = j["tasks"]["TASK-1"]
+        self.assertEqual(j["doctor_decisions"], [{"task": "TASK-1", "decision": "take option a", "basis": "frame: choice between equal options"}])
+        self.assertIn("doctor decided", [x["step"] for x in t["ladder"]])
+        self.assertNotIn("draft question", [x["step"] for x in t["ladder"]][2:])
+        later = [c["prompt"] for c in self.calls() if c["task"] == "TASK-1"][1:]
+        self.assertTrue(later and "take option a" in later[0] and "undo with git revert <sha>" in later[0])
+        rep = next((self.proj / "docs/agent/tron").glob("REPORT-*.md")).read_text()
+        self.assertIn("## Decided by the Doctor", rep); self.assertIn("take option a", rep)
+
+    def test_reversible_frame_flag_does_not_block_but_stays_in_the_report(self):  # TASK-416 AC#5
+        sys.path.insert(0, str(ROOT / "scripts")); import tron
+        blk = lambda flags: "```json\n" + json.dumps({"verdict": "pass", "findings": [], "checked": [{"ac": "AC#1"}], "assumption_flags": flags}) + "\n```"
+        rev = {"assumption": "CSV delimiter is ;", "conflict": "reversible frame item: choice between equal options"}
+        v = tron.parse_verdict(blk([rev]))
+        self.assertEqual((v["verdict"], v["assumption_flags"], v["reversible_flags"]), ("pass", [], [rev]))
+        for conflict in ("invariant: no external data", "Must come back: new external recipient of data",
+                         "reversible frame item: but it touches an invariant", "acceptance scenario: step 2"):
+            v = tron.parse_verdict(blk([{"assumption": "a", "conflict": conflict}]))
+            self.assertEqual(len(v["assumption_flags"]), 1, conflict); self.assertEqual(v["reversible_flags"], [])
+        self.assertEqual(tron.undo_note(self.proj, "Assumption: x (basis: P-1); undo with git revert deadbeef0"), "  [undo sha not found]")
+        sha = git(self.proj, "rev-parse", "HEAD").stdout.strip() if hasattr(git(self.proj, "rev-parse", "HEAD"), "stdout") else ""
+        if sha:
+            self.assertEqual(tron.undo_note(self.proj, f"Assumption: x; undo with git revert {sha[:10]}"), "")
 
     def retro_agent(self, text):
         agent = self.tmp / "retro_agent.py"

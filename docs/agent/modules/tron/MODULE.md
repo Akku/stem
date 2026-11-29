@@ -9,7 +9,7 @@ refs:
     line: "| `R-TRON` | Tron mode (optional module): rule is in `docs/agent/TRON.md`, not here |"
   - file: docs/agent/OPERATING_MODEL.md
     after: "`BLOCKED` is a valid outcome. Autonomy does not authorize"
-    line: "**In a Tron run** (`R-TRON`) the decision frame (`docs/agent/DECISION_FRAME.md`) comes before stop-and-ask: a reversible choice inside the task's ACs is decided and recorded (`Assumption: ... (basis: ...)`), not asked; a missing basis is allowed and the report lists it for the user. The frame's 'Must come back' items and invariants still stop the task (draft question, Blocked)."
+    line: "**In a Tron run** (`R-TRON`) the decision frame (`docs/agent/DECISION_FRAME.md`) comes before stop-and-ask: a reversible choice inside the task's ACs is decided and recorded (`Assumption: ... (basis: ...)`), not asked; a missing basis is allowed and the report lists it for the user. A decision that changes code is its own `decision:` commit and the notes line ends with `; undo with git revert <sha>`. The frame's 'Must come back' items (AC narrowing included) and invariants still stop the task (draft question, Blocked)."
   - file: docs/agent/OPERATING_MODEL.md
     after: "Do not infer plan approval merely"
     line: "In a Tron run (`R-TRON`) the approved milestone plus the answered sweep (`SWEEP-<milestone>.md`) count as plan approval for every task of the run, size-L included; a new public contract or an ownership or permission change still needs a ruling (frame 'Must come back')."

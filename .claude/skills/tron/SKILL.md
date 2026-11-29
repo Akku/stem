@@ -32,7 +32,7 @@ Environment check (its own step, after the sweep, before the check): the run mus
 - During the run ask nothing and wait for no input: no questions, no "tell me when it is done". When the process exits, read `docs/agent/tron/REPORT-<run>.md` yourself and continue with section 3.
 
 ## 3. After the run
-- Read `docs/agent/tron/REPORT-<run>.md` yourself, then give the user: Done, Blocked, evaluator findings (risks without a 'Must come back' frame line are listed there only), cost, branch `tron/<milestone>`. The user decides on merging; the run never pushed, tagged or merged.
+- Read `docs/agent/tron/REPORT-<run>.md` yourself, then give the user: Done, Blocked, evaluator findings (risks without a 'Must come back' frame line and flags on reversible frame items are listed there only), 'Decided by the Doctor' and the assumptions with their `undo with git revert <sha>` (the user reverts what they disagree with), cost, branch `tron/<milestone>`. The user decides on merging; the run never pushed, tagged or merged.
 - Ask the report's `## Questions for you` block in ONE message, numbered as in the report with its options and recommendations; the user answers compactly (e.g. `1a, 3b`). Ask nothing per item. Apply each answer without asking again:
   - a draft question (Blocked, Doctor, split, risk): record the answer in the draft, change the task with the `backlog` CLI where it says so (a risk: accept, or create a task); then offer to run again (it resumes);
   - an assumption without a basis: keep or correct it, and add a line to `docs/agent/PRECEDENTS.md` (`P-<n> | date | kind | ruling | source report <run>`; keep it at 60 lines or fewer);
