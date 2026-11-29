@@ -45,17 +45,17 @@ def done_since(since, files):
     if not since or not cand:
         return cand
     changed = set()
-    for line in git("status", "--porcelain", "--no-renames", "-z", "--", "backlog/tasks").split("\0"):
+    for line in git("-c", "core.quotepath=off", "status", "--porcelain", "--no-renames", "-z", "--", "backlog/tasks").split("\0"):
         if len(line) > 3:
             changed.add(line[3:])
     # newest Done commit per file inside the window (one day of slack for timezone offsets)
     lo = (datetime.datetime.strptime(since, "%Y-%m-%d %H:%M") - datetime.timedelta(days=1)).strftime("%Y-%m-%d %H:%M")
     newest, cur = {}, None
-    for line in git("log", "-p", "-U0", "--no-renames", "--no-color", "--since=" + lo + " +0000", "--format=@@%ct", "--", "backlog/tasks").splitlines():
-        if line.startswith("@@"):
-            cur = int(line[2:]) if line[2:].isdigit() else None
+    for line in git("-c", "core.quotepath=off", "log", "-p", "-U0", "--no-renames", "--no-color", "--since=" + lo + " +0000", "--format=@@@%ct", "--", "backlog/tasks").splitlines():
+        if line.startswith("@@@"):   # commit marker (hunk headers start with "@@ ")
+            cur = int(line[3:]) if line[3:].isdigit() else None
         elif line.startswith("+++ b/") or line.startswith("--- a/"):
-            path = line[6:]
+            path = line[6:].rstrip("\t")   # git appends a TAB after paths with spaces
             if line.startswith("+++ b/"):
                 cur_path = path
         elif cur is not None and line[:1] in "+-" and line[1:].startswith("status: Done"):

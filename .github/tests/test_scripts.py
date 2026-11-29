@@ -2170,5 +2170,55 @@ class MemoryReport(Sandbox):
         self.assertIn("scripts/memory-report.py", topics["memories"]["ask"]); self.assertIn("Claude Code only", topics["memories"]["ask"])
 
 
+class DoneSinceBatch(SandboxRepo):
+    """TASK-481: batched done_since (one git log) answers like the per-file shell path; edge cases and the session-start time budget."""
+    def ds(self, since, py=True, files=None):
+        """Files reported by done-since.sh (batched) or by the per-file path (python3 hidden)."""
+        fl = files or sorted(str(p.relative_to(self.repo)) for p in (self.repo / "backlog/tasks").glob("*.md"))
+        env = dict(self.env)
+        if not py:
+            nopy = self.tmp / "nopy"; nopy.mkdir(exist_ok=True)
+            for tool in ("bash", "git", "grep", "awk", "dirname", "cat", "date", "sed"):
+                src = shutil.which(tool)
+                if src and not (nopy / tool).exists(): (nopy / tool).symlink_to(src)
+            env["PATH"] = str(nopy)
+        script = '. scripts/done-since.sh; for f in "$@"; do done_since "$f" "$0" && echo "$f"; done'
+        r = run(["bash", "-c", script, since, *fl], self.repo, env)
+        return r.stdout.splitlines()
+
+    def at(self, msg, date):
+        run(["git", "add", "-A"], self.repo)
+        return run(["git", "commit", "-qm", msg], self.repo, {"GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date})
+
+    def test_batched_equals_per_file_path_incl_edge_cases(self):
+        self.task(1, status="To Do", updated="2026-10-01 10:00"); self.at("c1", "2026-10-01T10:00:00Z")
+        self.task(1, status="Done", updated="2026-10-05 10:00"); self.at("c1 done", "2026-10-05T10:00:00Z")
+        self.task(2, status="Done", updated="2026-10-20 10:00"); self.at("c2", "2026-10-20T10:00:00Z")
+        self.task(2, status="Done", updated="2026-10-25 10:00", extra="relabel only"); self.at("c2 edit", "2026-10-25T10:00:00Z")  # edit of an old Done task
+        self.task(3, status="To Do"); self.at("c3", "2026-10-21T10:00:00Z")
+        self.task(4, status="Done", updated="2026-10-30 10:00")  # untracked new file counts as done
+        self.task(1, status="Done", updated="2026-10-05 10:00", extra="dirty")  # uncommitted change counts as done
+        (self.repo / "backlog/tasks/task-5 – ü T5.md").write_text("---\nid: TASK-5\nstatus: Done\nupdated_date: '2026-10-26 10:00'\n---\n")  # non-ASCII, spaces
+        self.at("c5", "2026-10-26T10:00:00Z")
+        for since in ("", "2026-10-01 00:00", "2026-10-10 00:00", "2026-10-22 00:00", "2026-10-27 00:00", "2099-01-01 00:00"):
+            self.assertEqual(self.ds(since), self.ds(since, py=False), f"since={since!r}")
+        self.assertEqual(self.ds("2026-10-22 00:00"), ["backlog/tasks/task-4 - T4.md", "backlog/tasks/task-5 – ü T5.md"])  # dirty task 1 is older than the window (updated_date prefilter)
+
+    def test_no_git_history_and_outside_tasks_folder(self):
+        self.task(1, status="Done", updated="2026-10-20 10:00")
+        self.assertEqual(self.ds("2026-10-01 00:00"), ["backlog/tasks/task-1 - T1.md"])  # not a commit yet
+        other = self.repo / "x.md"; other.write_text("---\nstatus: Done\nupdated_date: '2026-10-20 10:00'\n---\n")
+        self.assertEqual(self.ds("2026-10-01 00:00", files=["x.md"]), ["x.md"])
+
+    def test_session_start_stays_under_ten_seconds_on_450_tasks(self):
+        fx = self.tmp / "fx"
+        sys.path.insert(0, str(pathlib.Path(__file__).parent))
+        import scale_fixture
+        scale_fixture.build(fx, 450)
+        t = time.time(); r = run(["bash", "scripts/session-start.sh"], fx, self.env); took = time.time() - t
+        self.assertLess(took, 10, f"session-start took {took:.1f}s on 450 tasks (budget 10 s, TASK-481)")
+        self.assertIn("## backlog check", r.stdout)
+
+
 if __name__ == "__main__":
     import shard; shard.main()

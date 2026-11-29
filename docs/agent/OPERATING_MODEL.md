@@ -36,7 +36,7 @@ Use this index to load only the sections needed for the current action. Do not r
 | `R-STATE` | designing handoff/bootstrap/current-state storage, or starting/resuming a non-trivial session |
 | `R-BACKLOG` | interacting with task lifecycle |
 | `R-BATCHING` | grouping multiple tasks in one context, or starting a non-trivial task batch |
-| `R-CONTEXT-OUTPUT` | running verbose tests/CI/CLI commands |
+| `R-CONTEXT-OUTPUT` | running verbose tests/CI/CLI commands, or writing/changing a script that runs at every session start, check or retro |
 | `R-DELEGATION` | deciding whether another agent is needed, or delegating to subagents/skills |
 | `R-REVIEW` | deciding whether independent review is needed |
 | `R-VERIFY` | selecting or interpreting verification/evidence |
@@ -375,6 +375,8 @@ Requirements:
 - avoid re-reading the same large output after it has already been summarized and persisted;
 - when a tool stored a large output in a file, load only the needed part (`grep`, `sed -n 'a,bp'`), never the whole file; read source files by range instead of `cat` of the whole file; when exploring data (database rows, extracted text, XML/JSON, long CLI guides), limit it at the source (`LIMIT`, column list, `head`) or redirect it to a scratch file and read that by range (observed: such results stay in context for the rest of the session and are re-read every turn);
 - apply the same principle to GitHub/CI CLI output and other verbose automation.
+
+- scripts that run at every session start, commit or retro (`session-start.sh`, `check-backlog.sh`, `retro-metrics.sh`, hooks) must not scale with processes per task or commit: one process per run (one `git log -p`, one python pass over all task files), never a `git`/`grep`/`awk` call per item in a loop (TASK-481: ~15 processes x 450 tasks = 100 s at session start); budget: session start under 10 s on a 450-task backlog (timing test in `.github/tests/test_scripts.py`); before adding a loop over tasks or commits, count processes per item.
 
 Token efficiency is therefore an information-architecture problem, not merely an instruction to "answer briefly".
 <!-- RULE:R-CONTEXT-OUTPUT:END -->
