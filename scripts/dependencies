@@ -1,0 +1,5 @@
+# Tool versions this STEM release is tested with (TASK-487). STEM-owned: stem-update replaces this file.
+# Project additions or deliberate deviations go to scripts/local/dependencies (same format; an entry there overrides one here by name).
+# Format: name version [check command]  - the check command prints the installed version; without one the entry is a list only.
+# Checked at session start by scripts/dependency-check.sh. Install exactly this version, never a newer one.
+backlog.md 1.53.0 backlog --version

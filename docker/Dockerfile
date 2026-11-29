@@ -7,7 +7,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       git gh python3 nodejs npm ripgrep curl ca-certificates jq less \
       iptables ipset dnsutils iproute2 util-linux \
     && rm -rf /var/lib/apt/lists/*
-RUN npm install -g @anthropic-ai/claude-code backlog.md && npm cache clean --force
+# pinned backlog.md version from scripts/dependencies, passed by scripts/sandbox.sh (TASK-487)
+ARG BACKLOG_VERSION
+RUN test -n "$BACKLOG_VERSION" && npm install -g @anthropic-ai/claude-code "backlog.md@$BACKLOG_VERSION" && npm cache clean --force
 # Non-root user "stem" with fixed UID 1000 (Ubuntu 24.04+ ships a user "ubuntu" with that UID)
 RUN (userdel -r ubuntu 2>/dev/null || true) \
     && useradd -m -u 1000 -s /bin/bash stem

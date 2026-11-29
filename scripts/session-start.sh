@@ -78,6 +78,8 @@ PY
 [ -n "$so" ] && { echo; echo "$so"; echo "(if a task could use one of them, suggest switching it on: scripts/start-context.py undo-mcp|skills-on NAME; takes effect next session)"; }
 nl=$(python3 "$(dirname "$0")/start-context.py" new --line 2>/dev/null); [ -n "$nl" ] && { echo; echo "$nl"; }  # TASK-175: new skills/MCP above 250 B
 echo; echo "## backlog"
+# pinned tool versions (TASK-487): a mismatch line carries the switch command; switch only after the user's yes
+[ -f "$(dirname "$0")/dependency-check.sh" ] && bash "$(dirname "$0")/dependency-check.sh" 2>/dev/null
 if command -v backlog >/dev/null 2>&1 && { [ -d backlog ] || [ -d .backlog ]; }; then
   echo "milestones:"; backlog milestone list --plain 2>/dev/null | sed -n '/^Active/,/^Completed/p' | grep -v '^Completed' | head -8
   echo "in progress:"; backlog task list -s "In Progress" --plain 2>/dev/null | head -15

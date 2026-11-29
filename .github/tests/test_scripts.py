@@ -477,7 +477,8 @@ class SandboxRepo(Sandbox):
         run(["git", "init", "-q", "-b", "main"], self.repo)
         self.nogh = self.tmp / "bin"; self.nogh.mkdir()  # stub: no network calls from tests
         (self.nogh / "gh").write_text("#!/bin/sh\nexit 1\n"); (self.nogh / "gh").chmod(0o755)
-        (self.nogh / "backlog").write_text("#!/bin/sh\nexit 0\n"); (self.nogh / "backlog").chmod(0o755)  # stub: the real CLI costs 1-5 s per call (TASK-308)
+        pin = next((l.split()[1] for l in (SCRIPTS / "dependencies").read_text().splitlines() if l.startswith("backlog.md ")), "0.0.0")  # TASK-487: stub reports the pinned version
+        (self.nogh / "backlog").write_text(f"#!/bin/sh\n[ \"$1\" = --version ] && echo {pin}\nexit 0\n"); (self.nogh / "backlog").chmod(0o755)  # stub: the real CLI costs 1-5 s per call (TASK-308)
         self.env = {"PATH": f"{self.nogh}{os.pathsep}{os.environ['PATH']}", "TMPDIR": str(self.tmp)}
 
     def task(self, n, status="Done", updated="2026-10-20 10:00", extra=""):
@@ -486,6 +487,67 @@ class SandboxRepo(Sandbox):
 
     def commit(self, msg):
         run(["git", "add", "-A"], self.repo); return run(["git", "commit", "-qm", msg], self.repo)
+
+
+class DependencyCheck(SandboxRepo):
+    """TASK-487: pinned tool versions; a mismatch prints the exact switch command and changes nothing."""
+    def setUp(self):
+        super().setUp()
+        self.pin = run(["bash", "scripts/dependency-check.sh", "--version", "backlog.md"], self.repo).stdout.strip()
+        self.bin = self.tmp / "only"; self.bin.mkdir()
+
+    def fake(self, version, where=None):
+        d = where or self.bin; d.mkdir(parents=True, exist_ok=True)
+        (d / "backlog").write_text(f"#!/bin/sh\necho {version}\n"); (d / "backlog").chmod(0o755)
+        return d / "backlog"
+
+    def check(self, *args):
+        return run(["bash", "scripts/dependency-check.sh", *args], self.repo, {"PATH": f"{self.bin}:/usr/bin:/bin"})
+
+    def test_pinned_version_is_declared_once(self):
+        self.assertRegex(self.pin, r"^\d+\.\d+\.\d+$")
+        self.assertIn("@V", (ROOT / "SETUP.md").read_text())
+        self.assertNotIn("brew install backlog-md", (ROOT / "SETUP.md").read_text())
+        self.assertIn("backlog.md@$BACKLOG_VERSION", (ROOT / "docker/Dockerfile").read_text())
+
+    def test_match_is_silent(self):
+        self.fake(self.pin); r = self.check()
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+
+    def test_newer_and_older_print_switch_command(self):
+        for v, word in (("99.0.0", "newer"), ("0.1.0", "older")):
+            self.fake(v); r = self.check()
+            self.assertEqual(r.returncode, 1)
+            self.assertIn(f"DEPENDENCY MISMATCH: backlog.md {v} installed, STEM expects {self.pin} ({word}", r.stdout)
+            self.assertIn(f"only after their yes", r.stdout)
+            self.assertTrue(r.stdout.strip().endswith(f": npm i -g backlog.md@{self.pin}"), r.stdout)
+
+    def test_missing_prints_install_command(self):
+        r = self.check()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn(f"DEPENDENCY MISSING: backlog.md not found; STEM expects {self.pin}.", r.stdout)
+        self.assertIn(f"npm i -g backlog.md@{self.pin}", r.stdout)
+
+    def test_homebrew_install_is_uninstalled_first(self):
+        real = self.fake("99.0.0", self.tmp / "Cellar/backlog-md/99.0.0/bin")
+        (self.bin / "backlog").symlink_to(real)
+        self.assertIn(f"brew uninstall backlog-md && npm i -g backlog.md@{self.pin}", self.check().stdout)
+
+    def test_local_file_overrides_and_lists(self):
+        self.fake("99.0.0"); (self.repo / "scripts/local").mkdir()
+        (self.repo / "scripts/local/dependencies").write_text("# project\nbacklog.md 99.0.0 backlog --version\nlistonly 1.0.0\ntool  2.0.0   nosuchtool --version\n")
+        r = self.check()
+        self.assertNotIn("backlog.md", r.stdout); self.assertNotIn("listonly", r.stdout)
+        self.assertIn("DEPENDENCY MISSING: tool not found; STEM expects 2.0.0.", r.stdout)
+        self.assertIn("ask the user how they install tool", r.stdout)
+        self.assertEqual(self.check("--version", "backlog.md").stdout.strip(), "99.0.0")
+        self.assertEqual(self.check("--version", "nope").returncode, 1)
+
+    def test_session_start_shows_mismatch(self):
+        self.fake("99.0.0")
+        out = run(["bash", "scripts/session-start.sh"], self.repo, {**self.env, "STEM_OFFLINE": "1", "PATH": f"{self.bin}:{self.nogh}:/usr/bin:/bin"}).stdout
+        self.assertIn("DEPENDENCY MISMATCH: backlog.md 99.0.0", out)
+        self.assertNotIn("DEPENDENCY", run(["bash", "scripts/session-start.sh"], self.repo, {**self.env, "STEM_OFFLINE": "1"}).stdout)
 
 
 class CommitMsgHook(SandboxRepo):
