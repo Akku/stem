@@ -2,7 +2,7 @@
 
 Newest first. Projects read the entries newer than their `STEM_VERSION` (see `stem-update` skill). Each entry: what changed and who benefits; renames and removals get a `Migration:` line (what to rename or delete) that `stem-update` carries out.
 
-## Unreleased
+## 2.2.2
 - **Fix for the batched Done check from 2.2.0 (found by review):** `scripts/done_since.py` mixed up file sections of the git log when a commit deleted or renamed a task file (`+++ /dev/null`): it could stop with an error (the callers then silently fell back to the slow per-file loops) or credit an old Done task with another file's commit date. Headers are now read only before the first hunk of a file section and a deleted file leaves no path. Migration: copy `scripts/done_since.py`.
 
 ## 2.2.1
