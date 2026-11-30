@@ -2440,5 +2440,117 @@ class Backlog157(SandboxRepo):
         self.assertNotIn("sorted by priority", out)
 
 
+class StatusConfig(SandboxRepo):
+    """TASK-484: status names come from one source (scripts/lib/stem_status.py); translated statuses work end to end without editing a script."""
+    CFG = "statuses: [Offen, Aktiv, Erledigt]\n"
+
+    def setUp(self):
+        super().setUp()
+        (self.repo / "backlog/config.yml").write_text(self.CFG)
+
+    def st(self, extra_env=None):
+        r = run([sys.executable, str(self.repo / "scripts/lib/stem_status.py")], self.repo, extra_env)
+        return dict(l.split("=", 1) for l in r.stdout.splitlines())
+
+    def test_resolution_order_and_shapes(self):
+        self.assertEqual(self.st(), {"todo": "Offen", "active": "Aktiv", "done": "Erledigt"})
+        (self.repo / "backlog/config.yml").write_text("statuses:\n  - \"Zu tun\"\n  - 'In Arbeit'\n  - Fertig (ok)\n")  # block list, quotes, spaces, regex characters
+        self.assertEqual(self.st(), {"todo": "Zu tun", "active": "In Arbeit", "done": "Fertig (ok)"})
+        (self.repo / "backlog/config.yml").write_text("statuses: [Open, Closed]\n")  # two statuses: active role = todo status
+        self.assertEqual(self.st(), {"todo": "Open", "active": "Open", "done": "Closed"})
+        (self.repo / "backlog/config.yml").unlink()
+        self.assertEqual(self.st(), {"todo": "To Do", "active": "In Progress", "done": "Done"})  # defaults
+        (self.repo / "scripts/local").mkdir()
+        (self.repo / "scripts/local/status.conf").write_text("# local\ntodo=Neu\ndone = Fertig  # end\n")
+        self.assertEqual(self.st(), {"todo": "Neu", "active": "In Progress", "done": "Fertig"})
+        self.assertEqual(self.st({"STEM_STATUS_DONE": "Ende"})["done"], "Ende")  # env beats the file
+
+    def test_shell_helper_quotes_and_regex(self):
+        (self.repo / "backlog/config.yml").write_text("statuses: [A b, C, D.e (x)]\n")
+        r = run(["bash", "-c", '. scripts/lib/status.sh; echo "$ST_DONE"; printf "status: \'D.e (x)\'\\nstatus: DXe (x)\\n" | grep -cE "$ST_DONE_RE"'], self.repo)
+        self.assertEqual(r.stdout.split("\n")[:2], ["D.e (x)", "1"])  # dot is literal, quotes tolerated
+
+    def test_check_backlog_uses_configured_done(self):
+        self.task(1, status="Erledigt", extra="- [ ] #1 open AC")
+        self.task(2, status="Done", extra="- [ ] #1 open AC")  # not the configured done status: not checked
+        self.task(3, status="Offen")
+        r = run(["bash", "scripts/check-backlog.sh"], self.repo, self.env)
+        self.assertEqual(r.returncode, 1); self.assertIn("TASK-1: Done with 1 unchecked", r.stdout); self.assertNotIn("TASK-2", r.stdout)
+        self.task(4, status="Erledigt", extra="dependencies:")
+        (self.repo / "backlog/tasks/task-5 - T5.md").write_text("---\nid: TASK-5\ntitle: T5\nstatus: 'Erledigt'\ndependencies:\n  - TASK-3\n---\n")  # quoted value, open dependency
+        r = run(["bash", "scripts/check-backlog.sh"], self.repo, self.env)
+        self.assertIn("TASK-5: Done but depends on TASK-3", r.stdout)
+
+    def test_check_backlog_extension_hook(self):
+        self.task(1, status="Erledigt")
+        self.assertEqual(run(["bash", "scripts/check-backlog.sh"], self.repo, self.env).returncode, 0)
+        (self.repo / "scripts/local").mkdir()
+        (self.repo / "scripts/local/check-backlog-extra.sh").write_text('echo "local: problem for $# arg(s)"; exit 1\n')
+        r = run(["bash", "scripts/check-backlog.sh"], self.repo, self.env)
+        self.assertEqual(r.returncode, 1); self.assertIn("local: problem for 0 arg(s)", r.stdout)
+
+    def test_retro_metrics_counts_and_hook(self):
+        self.task(1, status="Erledigt"); self.task(2, status="Aktiv", extra="- [ ] #1 x"); self.task(3, status="Offen"); self.commit("c")
+        (self.repo / "scripts/local").mkdir()
+        (self.repo / "scripts/local/retro-metrics-extra.sh").write_text('echo "own metric since $1: 42"\n')
+        r = run(["bash", "scripts/retro-metrics.sh", "2026-01-01"], self.repo, self.env)
+        self.assertIn("tasks: 1 done, 2 open", r.stdout)
+        self.assertIn("Aktiv with unchecked criteria (possibly waiting on an outside event): TASK-2", r.stdout)
+        self.assertIn("own metric since 2026-01-01: 42", r.stdout)
+
+    def test_done_since_translated(self):
+        self.task(1, status="Offen", updated="2026-10-01 10:00"); self.commit("c1")
+        self.task(1, status="Erledigt", updated="2026-10-05 10:00"); self.commit("c1 done")
+        self.task(2, status="Done", updated="2026-10-06 10:00"); self.commit("c2")  # the default name is no end state here
+        script = '. scripts/done-since.sh; for f in backlog/tasks/*.md; do done_since "$f" "2026-10-01 00:00" && echo "$f"; done'
+        self.assertEqual(run(["bash", "-c", script], self.repo, self.env).stdout.splitlines(), ["backlog/tasks/task-1 - T1.md"])  # without python3 the defaults apply (documented in scripts/lib/status.sh)
+
+    def test_session_start_asks_backlog_for_configured_statuses(self):
+        (self.nogh / "backlog").write_text("#!/bin/sh\necho \"$*\" >> \"$STEM_CALLS\"\nexit 0\n")
+        calls = self.tmp / "calls"
+        run(["bash", "scripts/session-start.sh"], self.repo, {**self.env, "STEM_OFFLINE": "1", "STEM_CALLS": str(calls)})
+        txt = calls.read_text() if calls.exists() else ""
+        self.assertIn("Aktiv", txt); self.assertIn("Offen", txt); self.assertNotIn("In Progress", txt); self.assertNotIn("To Do", txt)
+
+    def test_wait_check_counts_configured_done(self):
+        self.task(1, status="Offen", extra="Wait: done-count-since HEAD 1 -- go")
+        self.commit("c0")
+        self.task(2, status="Erledigt", updated="2099-01-01 10:00"); self.commit("c1")
+        base = run(["git", "rev-parse", "HEAD~1"], self.repo).stdout.strip()
+        self.task(1, status="Offen", extra=f"Wait: done-count-since {base} 1 -- go")
+        r = run([sys.executable, "scripts/wait-check.py"], self.repo, self.env)
+        self.assertIn("READY: TASK-1", r.stdout, r.stdout + r.stderr)
+
+    def test_retro_topics_status_count_maps_default_names(self):
+        (self.repo / "docs/agent").mkdir(parents=True)
+        (self.repo / "docs/agent/retro-topics.json").write_text(json.dumps({"topics": [{"id": "t", "kind": "repeatable", "title": "T", "ask": "q", "signal": {"type": "status_count", "status": "To Do", "min": 1}}]}))
+        for i in (1, 2, 3): self.task(i, status="Offen")
+        r = run([sys.executable, "scripts/retro-topics.py", "--root", str(self.repo), "--now", "2026-10-30"], self.repo, self.env)
+        self.assertIn("3 tasks 'Offen'", r.stdout + r.stderr)
+
+    def test_deviation_list_check(self):
+        run(["bash", "-c", "mkdir -p scripts/local"], self.repo)
+        self.assertEqual(run(["bash", "scripts/check-deviations.sh"], self.repo).returncode, 0)  # no list: nothing to check
+        (self.repo / "scripts/local/deviations.txt").write_text("# my deviations\nscripts/check-backlog.sh | present | ST_DONE\n\nscripts/check-backlog.sh | absent | no-such-text | with pipe\n")
+        r = run(["bash", "scripts/check-deviations.sh"], self.repo); self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertEqual(run(["bash", "scripts/check-deviations.sh", "--files"], self.repo).stdout, "scripts/check-backlog.sh\n")
+        (self.repo / "scripts/local/deviations.txt").write_text("scripts/check-backlog.sh | present | gone-text\nscripts/check-backlog.sh | absent | ST_DONE\nscripts/nope.sh | present | x\nbad line\n")
+        r = run(["bash", "scripts/check-deviations.sh"], self.repo)
+        self.assertEqual(r.returncode, 1); self.assertEqual(r.stdout.count("\n"), 4); self.assertIn("gone-text", r.stdout); self.assertIn("nope.sh is missing", r.stdout); self.assertIn("malformed", r.stdout)
+
+    def test_no_status_literal_left_in_scripts(self):
+        pat = re.compile(r"(status[ ]*[=!]=+[ ]*[\"']|status: ?[\"']?|-s \"|== ?[\"'])(Done|To Do|In Progress)\b|\"(Done|To Do|In Progress)\"|'(Done|To Do|In Progress)'")
+        allowed = {  # (file, fragment): defaults named on purpose or text in comments/docstrings
+            ("metrics-explorer.html", "done:'Done'"), ("metrics-explorer.html", "{l:'Done',n:1}"), ("retro-topics.py", '"To Do": ST.todo'),
+            ("done-since.sh", "touched the 'status: Done'"), ("session-start.sh", "# counts plus top 3"),
+            ("done_since.py", "'status: Done'")}
+        bad = []
+        for f in sorted(SCRIPTS.rglob("*")):
+            if not f.is_file() or "lib" in f.relative_to(SCRIPTS).parts[:1] or "__pycache__" in f.parts or f.name == "manifest.json" or f.suffix in (".pyc",): continue
+            for n, line in enumerate(f.read_text(errors="replace").splitlines(), 1):
+                if pat.search(line) and not any(f.name == a and frag in line for a, frag in allowed): bad.append(f"{f.relative_to(SCRIPTS)}:{n}: {line.strip()[:100]}")
+        self.assertEqual(bad, [], "status literal left in a script: use scripts/lib (TASK-484)")
+
+
 if __name__ == "__main__":
     import shard; shard.main()

@@ -177,6 +177,7 @@ svg line.mk.hl{stroke:var(--text);stroke-width:2px}
 <dialog id="dlg" aria-labelledby="dlg-title"><div class="dlg-h"><h2 id="dlg-title"></h2><button class="btn close" id="dlg-x" aria-label="Close details">Close</button></div><div class="dlg-b" id="dlg-b"></div></dialog>
 <script>
 const DATA = /*__STEM_DATA__*/null;
+const ST = (DATA && DATA.statuses) || {todo:'To Do',active:'In Progress',done:'Done'};  // TASK-484: configured status names (scripts/lib/stem_status.py)
 (function(){
 'use strict';
 const $=id=>document.getElementById(id), NA='n/a', DAY=864e5, NS='http'+'://www.w3.org/2000/svg';
@@ -239,7 +240,7 @@ function compute(){
  if(!(F.b>F.a))F.b=F.a+DAY;
  F.inP=ms=>ms!=null&&ms>=F.a&&ms<F.b;
  F.Sp=F.S.filter(s=>F.inP(s._t));
- F.Tp=F.T.filter(t=>(t._c==null||t._c<F.b)&&((t._u!=null?t._u:t.status==='Done'?t._c:gen)>=F.a));
+ F.Tp=F.T.filter(t=>(t._c==null||t._c<F.b)&&((t._u!=null?t._u:t.status===ST.done?t._c:gen)>=F.a));
  F.agg=taskAgg(F.Sp);
 }
 const sModels=s=>st.model?(s.models[st.model]?{[st.model]:s.models[st.model]}:{}):s.models;
@@ -249,7 +250,7 @@ function taskAgg(Sp){const m=new Map();for(const s of Sp){const k=s.tasks.length
 function kpi(a,b){
  const s=F.S.filter(x=>x._t>=a&&x._t<b);let cost=0,miss=0,act=0,wall=0;const tk=[0,0,0,0];
  for(const x of s){const c=sCost(x);if(c==null)miss++;else cost+=c;sTok(x).forEach((v,i)=>tk[i]+=v);act+=x.active_min||0;wall+=x.wall_min||0}
- const done=F.T.filter(t=>t.status==='Done'&&t._u!=null&&t._u>=a&&t._u<b);
+ const done=F.T.filter(t=>t.status===ST.done&&t._u!=null&&t._u>=a&&t._u<b);
  return{n:s.length,cost:s.length&&miss<s.length?cost:null,miss,tk,tt:tk.reduce((x,y)=>x+y,0),act:s.length?act/60:null,wall:s.length?wall/60:null,done:done.length,cyc:median(done.map(t=>t.cycle_h).filter(ok)),D:done}
 }
 /* ---------- generic pieces ---------- */
@@ -440,7 +441,7 @@ function ctxChart(w,ss){
 }
 function rQuality(){
  const s=section('quality','Quality & process','Process signals from task files (Outcome line, evidence lines, BLOCKED, Learning notes) and transcripts. Counts, not judgements.');
- const done=F.T.filter(t=>t.status==='Done'&&F.inP(t._u));
+ const done=F.T.filter(t=>t.status===ST.done&&F.inP(t._u));
  const grid=el('div',{class:'grid'});
  // cycle
  const sizes=[['S','Size S'],['M','Size M'],['L','Size L'],[null,'No size']];
@@ -495,11 +496,11 @@ function rQuality(){
    drow('Turns per task',tv.map(o=>o.turns)),drow('Tool calls per task',tv.map(o=>o.tools)),drow('Active minutes per task',tv.map(o=>o.act)))))));
  // flow
  const fg=gran(F.a,F.b)==='month'?'month':'week',B=buckets(F.a,F.b,fg),v=B.map(()=>({c:0,d:0}));
- for(const t of F.T){const i=bIdx(B,t._c);if(i>=0)v[i].c++;if(t.status==='Done'){const j=bIdx(B,t._u);if(j>=0)v[j].d++}}
- const open=B.map(b=>F.T.filter(t=>t._c!=null&&t._c<b.e&&!(t.status==='Done'&&t._u!=null&&t._u<b.e)&&!(t.archived&&t.status!=='Done')&&!(t.status==='Done'&&t._u==null)).length);
+ for(const t of F.T){const i=bIdx(B,t._c);if(i>=0)v[i].c++;if(t.status===ST.done){const j=bIdx(B,t._u);if(j>=0)v[j].d++}}
+ const open=B.map(b=>F.T.filter(t=>t._c!=null&&t._c<b.e&&!(t.status===ST.done&&t._u!=null&&t._u<b.e)&&!(t.archived&&t.status!==ST.done)&&!(t.status===ST.done&&t._u==null)).length);
  const c3=el('div',{class:'chart',id:'ch-flow'}),now=F.T.filter(t=>!t.archived),fser=[{k:'c',label:'created',c:'var(--s2)'},{k:'d',label:'done',c:'var(--s1)'}];
  g2.append(panel('Backlog flow per '+fg,'Created vs. done per '+fg+' (UTC'+(fg==='week'?', weeks start Monday':'')+'); line = open tasks at '+fg+' end (archived, never-done tasks excluded).',
-  el('div',{class:'facts'},el('div',null,el('span',{text:'Open now: To Do'}),el('b',{text:int(now.filter(t=>t.status==='To Do').length)})),el('div',null,el('span',{text:'In Progress'}),el('b',{text:int(now.filter(t=>t.status==='In Progress').length)})),el('div',null,el('span',{text:'Archived (not done)'}),el('b',{text:int(F.T.filter(t=>t.archived&&t.status!=='Done').length)}))),
+  el('div',{class:'facts'},el('div',null,el('span',{text:'Open now: '+ST.todo}),el('b',{text:int(now.filter(t=>t.status===ST.todo).length)})),el('div',null,el('span',{text:ST.active}),el('b',{text:int(now.filter(t=>t.status===ST.active).length)})),el('div',null,el('span',{text:'Archived (not done)'}),el('b',{text:int(F.T.filter(t=>t.archived&&t.status!==ST.done).length)}))),
   legend(fser.concat([{label:'open at '+fg+' end',c:'var(--s3)',ln:1}])),c3,dataTable([{l:gCap(fg)},{l:'Created',n:1},{l:'Done',n:1},{l:'Open at end',n:1}],B.map((b,i)=>[b.full,v[i].c,v[i].d,open[i]]))));
  SEC.draw.push(()=>c3.append(barChart({w:cw('ch-flow'),B,ser:fser,v,group:1,line:{label:'open',c:'var(--s3)',v:open},fmt:int,label:'Tasks created and done per '+fg+', open tasks as a line'})));
  s.append(grid,el('div',{style:'height:40px'}),g2);
@@ -551,7 +552,7 @@ const SCOLS=[
  {k:'tasks',l:'Tasks',n:1,get:s=>s.tasks.length,fmt:(_,s)=>s.tasks.length?(s.tasks.length>3?s.tasks.slice(0,3).join(', ')+' +'+(s.tasks.length-3):s.tasks.join(', ')):'none'}];
 function rTasks(){const s=section('tasks','Tasks','All tasks active in the period (created before its end, not finished before its start). Sort by any column; select a task for details. Session numbers count only sessions in the period.');
  const rd=()=>redrawPart('tasks',rTasks);
- if(F.Tp.length)s.append(tsPanel({key:'tsT',id:'ch-ts-tasks',what:'tasks',cols:TCOLS,rows:F.Tp,time:t=>t.status==='Done'&&t._u!=null?t._u:t._c,redraw:rd,when:'at their last update when Done, else at creation'}),el('div',{style:'height:16px'}));
+ if(F.Tp.length)s.append(tsPanel({key:'tsT',id:'ch-ts-tasks',what:'tasks',cols:TCOLS,rows:F.Tp,time:t=>t.status===ST.done&&t._u!=null?t._u:t._c,redraw:rd,when:'at their last update when Done, else at creation'}),el('div',{style:'height:16px'}));
  s.append(el('div',{id:'tasks-t'},sortTable({key:'ts',all:'tAll',cols:TCOLS,rows:F.Tp,open:openTask,cap:'Tasks',limit:10,redraw:rd})));return s}
 function rSess(){const s=section('sessions','Sessions','One row per transcript (main thread; subagent tokens are included in cost). Select a session for its models and linked tasks.');
  const rd=()=>redrawPart('sessions',rSess);

@@ -235,6 +235,7 @@ def main(argv):
     if as_json:
         print(json.dumps(data, indent=1)); return 0
     if not TEMPLATE.exists(): sys.exit("metrics-explorer: template missing: %s" % TEMPLATE)
+    data["statuses"] = {"todo": ST.todo, "active": ST.active, "done": ST.done}   # TASK-484: the page names no status literal
     blob = json.dumps(data, separators=(",", ":")).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
     html = TEMPLATE.read_text(encoding="utf-8").replace("/*__STEM_DATA__*/null", blob, 1)
     pathlib.Path(out).parent.mkdir(parents=True, exist_ok=True)
