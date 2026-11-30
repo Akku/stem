@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Measured evidence for a retro (R-RETRO): cheap, repeatable numbers. Usage: scripts/retro-metrics.sh [since]  (YYYY-MM-DD or 'YYYY-MM-DD HH:MM' for a second retro on the same day; default: 14 days)
+# shellcheck disable=SC2154  # m_* variables are created dynamically by printf -v (TASK-481)
 set -u
 cd "$(dirname "$0")/.." || exit 1
 . scripts/lib/status.sh   # TASK-484: status names from backlog/config.yml or scripts/local/status.conf
