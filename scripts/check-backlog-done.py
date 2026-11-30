@@ -14,7 +14,7 @@ OPEN = re.compile(r"^- \[ \] #", re.M)
 
 def field(text, key):   # awk -F': ' '/^key:/{print $2; exit}'
     m = re.search(r"^" + key + r":.*$", text, re.M)
-    return m.group(0).split(": ")[1].strip("'\"\r") if m and ": " in m.group(0) else ""
+    return m.group(0).split(": ", 1)[1].strip("'\"\r") if m and ": " in m.group(0) else ""
 
 
 def stamp(text, key, n):   # awk -F"'" '/^key:/{print substr($2,1,n); exit}'

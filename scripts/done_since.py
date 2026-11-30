@@ -29,7 +29,7 @@ def utc(ts):
 
 def newest_done_commit(path):
     """Per-file fallback: UTC time of the newest commit adding/removing a 'status: Done' line, or ''."""
-    out = git("log", "-1", "--format=%ct", "-G^status: " + stem_status.ere(ST.done), "--", path).strip()
+    out = git("log", "-1", "--format=%ct", "-G^status: [\"']?" + stem_status.ere(ST.done), "--", path).strip()
     return utc(out) if out else ""
 
 
@@ -65,7 +65,7 @@ def done_since(since, files):
         elif hdr and line.startswith("+++ "):
             # "+++ /dev/null" (deleted file) leaves no path, so its removed lines are ignored
             cur_path = line[6:].rstrip("\t") if line.startswith("+++ b/") else None   # git appends a TAB after paths with spaces
-        elif not hdr and cur is not None and cur_path is not None and line[:1] in "+-" and line[1:].startswith("status: " + ST.done):
+        elif not hdr and cur is not None and cur_path is not None and line[:1] in "+-" and line[1:].replace("'", "").replace('"', "").startswith("status: " + ST.done.replace("'", "").replace('"', "")):
             newest.setdefault(cur_path, cur)   # log runs newest first
     res = []
     for f in cand:

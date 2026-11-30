@@ -875,11 +875,11 @@ def e1_only_acs(text):
 BLOCK_LINE = re.compile(r"^(?:[-*]\s*)?blocked\b|\b(?:task is|is|am|i'm|stays?|remains?|left|set to) blocked\b|\bblocked (?:on|by|until|because)\b", re.I)
 
 
-def task_state(root, task_id):
+def task_state(root, task_id, blocked_status="Blocked"):
     """(notes lines, blocked?) of the task file now: the worker_blocked() reference taken before a session."""
     f = task_files(root).get(task_id)
     text = f.read_text() if f else ""
-    return {l.strip() for l in parse_task(text)[2].splitlines()}, bool(f) and is_blocked(text)
+    return {l.strip() for l in parse_task(text)[2].splitlines()}, bool(f) and is_blocked(text, blocked_status)
 
 
 def worker_blocked(root, task_id, before, blocked_status="Blocked"):
@@ -2354,7 +2354,7 @@ def run_loop(root, tron, args, milestone, jpath, run_id, ctx=None):
             persist()
         while True:
             print(f"{task_id}: starting " + ("worker session" if repairs == 0 else f"repair session {repairs}"))
-            before, tstate = fingerprint(root), task_state(root, task_id)
+            before, tstate = fingerprint(root), task_state(root, task_id, blocked_status)
             entry, up = sessions_with_retry(root, tron, "worker", task_id, run_id, milestone, journal, jpath, prompt, abort_check=stop_reason)
             if not up:
                 fin(entry.get("retry_aborted") or "API unavailable after retries"); print("run ended early; run again to continue", file=sys.stderr); return 0

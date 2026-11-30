@@ -26,6 +26,7 @@ def _config_statuses(root):
         text = p.read_text(errors="replace")
     except OSError:
         return []
+    text = re.sub(r"[ \t]+#.*$", "", text, flags=re.M)   # inline comments (a status name with ' #' must be quoted in the file anyway)
     m = re.search(r"^statuses:[ \t]*\[(.*)\][ \t]*$", text, re.M)
     if m:
         return [_unq(x) for x in m.group(1).split(",") if _unq(x)]

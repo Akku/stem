@@ -2538,6 +2538,21 @@ class StatusConfig(SandboxRepo):
         r = run(["bash", "scripts/check-deviations.sh"], self.repo)
         self.assertEqual(r.returncode, 1); self.assertEqual(r.stdout.count("\n"), 4); self.assertIn("gone-text", r.stdout); self.assertIn("nope.sh is missing", r.stdout); self.assertIn("malformed", r.stdout)
 
+    def test_review_edge_cases_comments_and_quoted_names(self):
+        (self.repo / "backlog/config.yml").write_text('statuses: ["Offen","In Arbeit","Erledigt"] # note\n')
+        self.assertEqual(self.st()["done"], "Erledigt")
+        (self.repo / "backlog/config.yml").write_text("statuses:\n  - Offen # x\n  - Aktiv\n  - \"Done: ok\"\n")
+        self.assertEqual(self.st(), {"todo": "Offen", "active": "Aktiv", "done": "Done: ok"})  # quoted name with a colon, as backlog.md writes it
+        def at(m, d):
+            run(["git", "add", "-A"], self.repo); run(["git", "commit", "-qm", m], self.repo, {"GIT_AUTHOR_DATE": d, "GIT_COMMITTER_DATE": d})
+        self.task(1, status="'Done: ok'", updated="2026-10-01 10:00"); at("a", "2026-10-01T10:00:00Z")
+        self.task(2, status="'Done: ok'", updated="2026-10-02 10:00"); at("b", "2026-10-02T10:00:00Z")
+        self.task(1, status="'Done: ok'", updated="2026-10-20 10:00", extra="relabel"); at("c", "2026-10-20T10:00:00Z")  # edit of an old Done task: not a transition
+        r = run([sys.executable, "scripts/done_since.py", "2026-10-10 00:00"], self.repo, self.env)
+        self.assertEqual(r.stdout.strip(), "")
+        self.task(1, status="'Done: ok'", extra="- [ ] #1 open")
+        self.assertIn("TASK-1: Done with 1 unchecked", run(["bash", "scripts/check-backlog.sh"], self.repo, self.env).stdout)
+
     def test_no_status_literal_left_in_scripts(self):
         pat = re.compile(r"(status[ ]*[=!]=+[ ]*[\"']|status: ?[\"']?|-s \"|== ?[\"'])(Done|To Do|In Progress)\b|\"(Done|To Do|In Progress)\"|'(Done|To Do|In Progress)'")
         allowed = {  # (file, fragment): defaults named on purpose or text in comments/docstrings

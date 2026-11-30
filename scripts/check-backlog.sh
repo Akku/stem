@@ -5,7 +5,7 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 . scripts/lib/status.sh   # TASK-484: status names (ST_TODO/ST_ACTIVE/ST_DONE) from backlog/config.yml or scripts/local/status.conf
 files=("$@"); [ ${#files[@]} -gt 0 ] || files=(backlog/tasks/*.md)
-status_of() { awk -F': ' '/^status:/{print $2; exit}' "$1" | tr -d "'\"\r"; }
+status_of() { awk '/^status:/{sub(/^status: */,""); print; exit}' "$1" | sed "s/\r\$//; s/^['\"]//; s/['\"]\$//"; }
 bad=0
 # Recently closed tasks need the Outcome line (R-LIFECYCLE 1.6); older ones are not reported.
 days=${STEM_OUTCOME_DAYS:-7}; noout=()   # notice only (exit code unaffected, so the pre-commit guard never blocks on old tasks)

@@ -15,7 +15,7 @@ _done_since_file() {
   [ -z "$since" ] && return 0
   [[ "$u" < "$since" ]] && return 1   # cheap prefilter: a Done transition always bumps updated_date
   if [ -n "$(git log -1 --format=%H -- "$f" 2>/dev/null)" ] && git diff --quiet HEAD -- "$f" 2>/dev/null; then
-    c=$(TZ=UTC git log -1 --format=%cd --date=format-local:'%Y-%m-%d %H:%M' -G"^status: $(_st_re "$ST_DONE")" -- "$f" 2>/dev/null)
+    c=$(TZ=UTC git log -1 --format=%cd --date=format-local:'%Y-%m-%d %H:%M' -G"^status: [\"']?$(_st_re "$ST_DONE")" -- "$f" 2>/dev/null)
     [ -n "$c" ] || return 0
     [[ "$c" > "$since" || "$c" = "$since" ]]
   else
