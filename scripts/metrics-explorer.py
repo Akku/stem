@@ -13,6 +13,9 @@ Cost: estimate from the price table in context-report.py (one source; a model wi
 Known limits: a session is linked to the tasks named in commits made during its time window; active time sums gaps under 5 minutes;
 cycle time = created to last update of a Done task; transcripts exist only for recent weeks."""
 import collections, datetime as dt, glob, importlib.util, json, os, pathlib, re, subprocess, sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+import stem_status
+ST = stem_status.load()   # TASK-484: status names (To Do / In Progress / Done by default)
 
 HERE = pathlib.Path(__file__).resolve().parent
 TEMPLATE = HERE / "metrics-explorer.html"
@@ -147,7 +150,7 @@ def parse_task(path):
     status = f.get("status", "")
     return {"id": f.get("id", ""), "title": f.get("title", ""), "status": status, "size": size,
             "milestone": f.get("milestone") or None, "created": iso(created), "updated": iso(updated),
-            "cycle_h": round((updated - created).total_seconds() / 3600, 1) if status == "Done" and created and updated else None,
+            "cycle_h": round((updated - created).total_seconds() / 3600, 1) if status == ST.done and created and updated else None,
             "outcome": outcome, "e1": len(re.findall(r"\bAC#\d+:\s*E1\b", body)), "e2": len(re.findall(r"\bAC#\d+:\s*E2\b", body)),
             "ac_total": len(acs), "ac_done": acs.count("x"), "learnings": len(re.findall(r"^Learning:", body, re.M)),
             "blocked": bool(re.search(r"\bBLOCKED\b", body))}

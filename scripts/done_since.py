@@ -6,9 +6,12 @@ Prints the files (one per line, as given) that reached Done in the window. Same 
   - a file with git history and no uncommitted change: the newest commit that adds or removes a 'status: Done' line decides (UTC commit time >= SINCE); none found -> yes
   - untracked, never committed or changed since HEAD -> yes
 Commits older than the window are not read; a file passing the prefilter but without a Done commit in the window is re-checked with the per-file git call (rare)."""
-import datetime, glob, re, subprocess, sys
+import datetime, glob, os, re, subprocess, sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+import stem_status
+ST = stem_status.load()   # TASK-484: status names
 
-DONE = re.compile(r"^status: Done", re.M)
+DONE = stem_status.line_re(ST.done)
 
 
 def git(*args):
@@ -26,7 +29,7 @@ def utc(ts):
 
 def newest_done_commit(path):
     """Per-file fallback: UTC time of the newest commit adding/removing a 'status: Done' line, or ''."""
-    out = git("log", "-1", "--format=%ct", "-G^status: Done", "--", path).strip()
+    out = git("log", "-1", "--format=%ct", "-G^status: " + stem_status.ere(ST.done), "--", path).strip()
     return utc(out) if out else ""
 
 
@@ -62,7 +65,7 @@ def done_since(since, files):
         elif hdr and line.startswith("+++ "):
             # "+++ /dev/null" (deleted file) leaves no path, so its removed lines are ignored
             cur_path = line[6:].rstrip("\t") if line.startswith("+++ b/") else None   # git appends a TAB after paths with spaces
-        elif not hdr and cur is not None and cur_path is not None and line[:1] in "+-" and line[1:].startswith("status: Done"):
+        elif not hdr and cur is not None and cur_path is not None and line[:1] in "+-" and line[1:].startswith("status: " + ST.done):
             newest.setdefault(cur_path, cur)   # log runs newest first
     res = []
     for f in cand:

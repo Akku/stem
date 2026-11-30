@@ -78,15 +78,16 @@ PY
 [ -n "$so" ] && { echo; echo "$so"; echo "(if a task could use one of them, suggest switching it on: scripts/start-context.py undo-mcp|skills-on NAME; takes effect next session)"; }
 nl=$(python3 "$(dirname "$0")/start-context.py" new --line 2>/dev/null); [ -n "$nl" ] && { echo; echo "$nl"; }  # TASK-175: new skills/MCP above 250 B
 echo; echo "## backlog"
+. "$(dirname "$0")/lib/status.sh"   # TASK-484: status names from backlog/config.yml or scripts/local/status.conf
 # pinned tool versions (TASK-487): a mismatch line carries the switch command; switch only after the user's yes
 [ -f "$(dirname "$0")/dependency-check.sh" ] && bash "$(dirname "$0")/dependency-check.sh" 2>/dev/null
 if command -v backlog >/dev/null 2>&1 && { [ -d backlog ] || [ -d .backlog ]; }; then
   echo "milestones:"; backlog milestone list --plain 2>/dev/null | sed -n '/^Active/,/^Completed/p' | grep -v '^Completed' | head -8
   # --sort priority: backlog.md 1.57 sorts by ordinal first by default (TASK-488); the status suffix it adds is dropped
-  echo "in progress:"; backlog task list -s "In Progress" --sort priority --plain 2>/dev/null | grep -E '^ *\[?.*TASK-[0-9]+ ' | sed -E 's/ \((In Progress)\)( \(ac: [0-9]+\/[0-9]+\))?$/\2/' | head -15
+  echo "in progress:"; backlog task list -s "$ST_ACTIVE" --sort priority --plain 2>/dev/null | grep -E '^ *\[?.*TASK-[0-9]+ ' | sed -E "s/ \(($(_st_re "$ST_ACTIVE"))\)( \(ac: [0-9]+\/[0-9]+\))?\$/\2/" | head -15
   # counts plus top 3 keep the start context small (TASK-164); the full list: backlog task list -s "To Do" --ready --sort priority --plain
-  rd=$(backlog task list -s "To Do" --ready --sort priority --plain 2>/dev/null | grep -E '^ *\[?.*TASK-[0-9]+ ' | sed -E 's/ \((To Do)\)( \(ac: [0-9]+\/[0-9]+\))?$/\2/')
-  echo "ready (unblocked, to do): $(printf '%s\n' "$rd" | grep -c TASK-) total, top 3 (full list: backlog task list -s \"To Do\" --ready --sort priority --plain):"; printf '%s\n' "$rd" | head -3
+  rd=$(backlog task list -s "$ST_TODO" --ready --sort priority --plain 2>/dev/null | grep -E '^ *\[?.*TASK-[0-9]+ ' | sed -E "s/ \(($(_st_re "$ST_TODO"))\)( \(ac: [0-9]+\/[0-9]+\))?\$/\2/")
+  echo "ready (unblocked, to do): $(printf '%s\n' "$rd" | grep -c TASK-) total, top 3 (full list: backlog task list -s \"$ST_TODO\" --ready --sort priority --plain):"; printf '%s\n' "$rd" | head -3
 else
   echo "backlog not initialised (follow SETUP.md)"
 fi
@@ -107,7 +108,7 @@ if [ -d backlog/tasks ]; then
   # threshold: 8 + 1 per 50 Done tasks in total (a mature backlog needs fewer retros), doubled when the newest retro run recorded 0 adopted changes and 0 open signals (R-RETRO)
   thr="${RETRO_DUE_AFTER:-}"
   if [ -z "$thr" ]; then
-    thr=$((8 + $(grep -l '^status: Done' backlog/tasks/task-*.md 2>/dev/null | wc -l) / 50)); lj=$(ls docs/agent/retro-runs/*.json 2>/dev/null | sort | tail -1)
+    thr=$((8 + $(grep -lE "$ST_DONE_RE" backlog/tasks/task-*.md 2>/dev/null | wc -l) / 50)); lj=$(ls docs/agent/retro-runs/*.json 2>/dev/null | sort | tail -1)
     [ -n "$lj" ] && [ "$(python3 -c 'import json,sys; r=json.load(open(sys.argv[1])).get("result") or {}; print(int(r.get("adopted", 1) == 0 and r.get("open_signals", 1) == 0))' "$lj" 2>/dev/null)" = 1 ] && thr=$((thr * 2))
   fi
   if [ "$n" -ge "$thr" ]; then
@@ -154,4 +155,6 @@ case "$mc" in lean\ *)
 esac
 [ "${STEM_TRON:-}" = 1 ] && [ "${STEM_TRON_ROLE:-}" = evaluator ] && { echo; echo "TRON MODE evaluator: you judge a finished task or milestone and change nothing; follow .claude/agents/evaluator.md and the brief named in the prompt (R-TRON in docs/agent/TRON.md)"; }
 [ "${STEM_TRON:-}" = 1 ] && [ "${STEM_TRON_ROLE:-}" != evaluator ] && { echo; echo "TRON MODE: unattended run, one task per session, no questions to the user: duties in R-TRON (sed -n \"/<!-- RULE:R-TRON:START -->/,/<!-- RULE:R-TRON:END -->/p\" docs/agent/TRON.md)"; }
+# TASK-484 extension point: project-owned scripts/local/session-start-extra.sh adds its own lines (stdout is shown); never edit this file for that
+[ -f scripts/local/session-start-extra.sh ] && { echo; bash scripts/local/session-start-extra.sh 2>/dev/null; }
 echo; echo "Rules: see AGENTS.md; further rules by ID via docs/agent/OPERATING_MODEL.md"

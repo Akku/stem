@@ -12,7 +12,10 @@ Optional `min_retro: N` on any topic: not offered before the N-th retro (retro n
 Topics cut by the cap are named but not recorded, so they can return in the next retro.
 A topic given in the previous retro is skipped for signals (`cooldown_retros`, default 3: a persistent signal returns at most every 4th retro). Re-running with the same --retro label repeats
 the earlier answer (resumable). --dry-run records nothing. Exit 2: unusable catalog or state."""
-import argparse, datetime as dt, json, pathlib, re, subprocess, sys
+import argparse, datetime as dt, json, os, pathlib, re, subprocess, sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+import stem_status
+ST = stem_status.load()   # TASK-484: status names (To Do / In Progress / Done by default)
 
 CATALOG, LOCAL, STATE = "docs/agent/retro-topics.json", "docs/agent/retro-topics.local.json", "docs/agent/retro-topics-state.json"
 KINDS = {"once", "repeatable", "rotating"}
@@ -104,7 +107,7 @@ class Ctx:
         return None
 
     def done_since(self, since):
-        return sum(1 for t in self.tasks if t.get("status") == "Done" and (since is None or (day(t.get("updated_date") or t.get("created_date")) or dt.date.min) > since))
+        return sum(1 for t in self.tasks if t.get("status") == ST.done and (since is None or (day(t.get("updated_date") or t.get("created_date")) or dt.date.min) > since))
 
     def count(self, status):
         return sum(1 for t in self.tasks if t.get("status") == status and "waiting" not in t.get("_labels", []))  # label `waiting`: parked on an outside event or the next retro
@@ -122,8 +125,9 @@ def sig_days_since_topic(c, t, p):
 
 
 def sig_status_count(c, t, p):
-    n = c.count(p["status"])
-    return n, p["min"], f"{n} tasks '{p['status']}' without label waiting (threshold more than {p['min']})", n > p["min"]
+    name = {"To Do": ST.todo, "In Progress": ST.active, "Done": ST.done}.get(p["status"], p["status"])   # the JSON names the default statuses; a project maps them
+    n = c.count(name)
+    return n, p["min"], f"{n} tasks '{name}' without label waiting (threshold more than {p['min']})", n > p["min"]
 
 
 def sig_file_pct(c, t, p):
@@ -168,13 +172,13 @@ def sig_vision(c, t, p):
     age = (c.now - (day(ts) or c.now)).days
     if age > p["max_age_days"]:
         return age, p["max_age_days"], f"vision {docs[0].name} unchanged for {age} days (threshold {p['max_age_days']})", True
-    todo = {t.get("milestone") for t in c.tasks if t.get("status") == "To Do"}
+    todo = {t.get("milestone") for t in c.tasks if t.get("status") == ST.todo}
     ms = [m for m in sorted((c.root / "backlog/milestones").glob("*.md"))] if (c.root / "backlog/milestones").is_dir() else []
-    open_ms = {t.get("milestone") for t in c.tasks if t.get("status") != "Done"}  # a milestone with only Done tasks is finished, not starved
+    open_ms = {t.get("milestone") for t in c.tasks if t.get("status") != ST.done}  # a milestone with only Done tasks is finished, not starved
     empty = [front(m).get("id") for m in ms if front(m).get("id") in open_ms and front(m).get("id") not in todo]
     if empty:
-        return len(empty), 1, f"milestone(s) without To Do tasks: {', '.join(empty)}", True
-    return 0, 1, "vision recent, every milestone has To Do tasks", False
+        return len(empty), 1, f"milestone(s) without {ST.todo} tasks: {', '.join(empty)}", True
+    return 0, 1, f"vision recent, every milestone has {ST.todo} tasks", False
 
 
 def sig_cmd_version(c, t, p):

@@ -3,8 +3,9 @@
 # Usage: scripts/check-backlog.sh [task-file ...]   (default: all tasks). Exit 1 when something is found.
 set -u
 cd "$(dirname "$0")/.." || exit 1
+. scripts/lib/status.sh   # TASK-484: status names (ST_TODO/ST_ACTIVE/ST_DONE) from backlog/config.yml or scripts/local/status.conf
 files=("$@"); [ ${#files[@]} -gt 0 ] || files=(backlog/tasks/*.md)
-status_of() { awk -F': ' '/^status:/{print $2; exit}' "$1"; }
+status_of() { awk -F': ' '/^status:/{print $2; exit}' "$1" | tr -d "'\"\r"; }
 bad=0
 # Recently closed tasks need the Outcome line (R-LIFECYCLE 1.6); older ones are not reported.
 days=${STEM_OUTCOME_DAYS:-7}; noout=()   # notice only (exit code unaffected, so the pre-commit guard never blocks on old tasks)
@@ -19,7 +20,7 @@ for d in $dups; do echo "duplicate task id: $d (backlog.md 1.57+ refuses 'task l
 # TASK-485: Done tasks stay in backlog/tasks (R-BACKLOG); 'backlog cleanup' moves them to backlog/archive/tasks (1.54+) or backlog/completed (older) and the scripts would no longer see them.
 for f in backlog/completed/*.md backlog/archive/tasks/*.md; do
   [ -f "$f" ] || continue
-  case "$f" in backlog/completed/*) ;; *) [ "$(status_of "$f")" = "Done" ] || continue ;; esac
+  case "$f" in backlog/completed/*) ;; *) [ "$(status_of "$f")" = "$ST_DONE" ] || continue ;; esac
   echo "Done task outside backlog/tasks: $f (never run 'backlog cleanup'; move the file back to backlog/tasks, R-BACKLOG)"; bad=1
 done
 # Intent line (R-LIFECYCLE 1.1): notice only; checked just for task files named on the command line (staged files in the pre-commit hook), never for the default all-tasks run.
@@ -27,7 +28,7 @@ noint=()
 if [ $# -gt 0 ]; then
   for f in "$@"; do
     [ -f "$f" ] || continue
-    case "$(status_of "$f")" in Done) continue ;; esac
+    [ "$(status_of "$f")" = "$ST_DONE" ] && continue
     il=$(sed -n '/<!-- SECTION:DESCRIPTION:BEGIN -->/,/<!-- SECTION:DESCRIPTION:END -->/p' "$f" | grep -m1 '^Intent:' | sed 's/^Intent:[[:space:]]*//')
     [ "${#il}" -ge "${STEM_INTENT_MIN:-10}" ] || noint+=("$(awk -F': ' '/^id:/{print $2; exit}' "$f")")
   done
@@ -40,7 +41,7 @@ since_pc=${STEM_PLAN_CHECK_SINCE:-2026-11-30}
 done_checks_shell() {
 for f in "${files[@]}"; do
   [ -f "$f" ] || continue
-  [ "$(status_of "$f")" = "Done" ] || continue
+  [ "$(status_of "$f")" = "$ST_DONE" ] || continue
   id=$(awk -F': ' '/^id:/{print $2; exit}' "$f")
   open=$(grep -c '^- \[ \] #' "$f" || true)
   # Usage probe (docs/agent/PROBES.md): an unchecked AC with its own '[probe: <this task>#<ac>]' marker may stay open
@@ -65,7 +66,7 @@ for f in "${files[@]}"; do
   for dep in $(awk '/^dependencies:/{d=1; next} d&&/^  - /{print $2; next} d{exit}' "$f"); do
     pre=$(echo "${dep%-*}" | tr 'A-Z' 'a-z'); n=${dep##*-}   # honours custom task prefixes and zero-padded ids
     df=$(find backlog/tasks -maxdepth 1 -name '*.md' 2>/dev/null | grep -iE "/${pre}-0*${n} -" | head -1)
-    if [ -n "$df" ] && [ "$(status_of "$df")" != "Done" ]; then echo "$id: Done but depends on $dep which is not Done"; bad=1; fi
+    if [ -n "$df" ] && [ "$(status_of "$df")" != "$ST_DONE" ]; then echo "$id: Done but depends on $dep which is not Done"; bad=1; fi
   done
 done
 }
@@ -94,4 +95,7 @@ for d in backlog/decisions/*.md; do
   st=$(awk -F': ' '/^status:/{print $2; exit}' "$d" | tr -d "'\"")
   case "$st" in proposed|accepted|rejected|"superseded by "?*) ;; *) echo "$did: invalid decision status '$st'"; bad=1;; esac
 done
+# TASK-484 extension point: a project-owned scripts/local/check-backlog-extra.sh adds local checks without editing this file. It runs from the
+# repository root with the same task-file arguments (none = all tasks), prints one problem per line; a non-zero exit counts as a problem.
+if [ -f scripts/local/check-backlog-extra.sh ]; then bash scripts/local/check-backlog-extra.sh "$@" || bad=1; fi
 exit $bad

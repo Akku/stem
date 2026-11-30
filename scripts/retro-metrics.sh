@@ -2,6 +2,7 @@
 # Measured evidence for a retro (R-RETRO): cheap, repeatable numbers. Usage: scripts/retro-metrics.sh [since]  (YYYY-MM-DD or 'YYYY-MM-DD HH:MM' for a second retro on the same day; default: 14 days)
 set -u
 cd "$(dirname "$0")/.." || exit 1
+. scripts/lib/status.sh   # TASK-484: status names from backlog/config.yml or scripts/local/status.conf
 # --snapshot: also store the output as a dated baseline (docs/agent/baselines/) before changing a cost-carrying rule.
 if [ "${1:-}" = "--snapshot" ]; then
   shift; mkdir -p docs/agent/baselines; out="docs/agent/baselines/$(date +%F).txt"
@@ -28,8 +29,8 @@ if [ -n "$py" ] && [ -f scripts/retro-task-metrics.py ] && mt=$($py scripts/retr
   done <<< "$mt"
 fi
 if [ "$m_ok" = 1 ]; then done_n=$m_done_n; open_n=$m_open_n; else
-done_n=$(grep -l '^status: Done' "${files[@]}" | wc -l | tr -d ' ')
-open_n=$(grep -L '^status: Done' "${files[@]}" | wc -l | tr -d ' ')
+done_n=$(grep -lE "$ST_DONE_RE" "${files[@]}" | wc -l | tr -d ' ')
+open_n=$(grep -LE "$ST_DONE_RE" "${files[@]}" | wc -l | tr -d ' ')
 fi
 echo "tasks: $done_n done, $open_n open"
 echo "backlog check (Done with unchecked boxes or open dependencies):"; scripts/check-backlog.sh | sed 's/^/  /'; [ "${PIPESTATUS[0]}" -eq 0 ] && echo "  none"
@@ -38,7 +39,7 @@ echo "tasks with a Learning note: $learn"
 echo "retro-created tasks still open:"
 if [ "$m_ok" = 1 ]; then printf '%s' "$m_retro"; else
 for f in "${files[@]}"; do
-  grep -q '^status: Done' "$f" && continue
+  grep -qE "$ST_DONE_RE" "$f" && continue
   grep -qi 'retro' "$f" && echo "  $(awk -F': ' '/^id:/{print $2; exit}' "$f") $(awk '/^title:/{ if ($0 ~ />-$/) {getline; sub(/^ +/, ""); print; exit} sub(/^title: /, ""); print; exit}' "$f")"
 done
 fi
@@ -131,16 +132,16 @@ echo "accepted tasks without verify evidence (no PASS / user-accepted line): $no
 if [ "$m_ok" = 1 ]; then waiting=$m_waiting; else
 waiting=""
 for f in "${files[@]}"; do
-  grep -q '^status: In Progress' "$f" && grep -q '^- \[ \] #' "$f" && waiting="$waiting $(awk -F': ' '/^id:/{print $2; exit}' "$f")"
+  grep -qE "$ST_ACTIVE_RE" "$f" && grep -q '^- \[ \] #' "$f" && waiting="$waiting $(awk -F': ' '/^id:/{print $2; exit}' "$f")"
 done
 fi
-echo "In Progress with unchecked criteria (possibly waiting on an outside event):${waiting:- none}"
+echo "$ST_ACTIVE with unchecked criteria (possibly waiting on an outside event):${waiting:- none}"
 if [ "$m_ok" = 1 ]; then
   [ -n "${m_oldest:-}" ] && echo "oldest open task: ${m_oldest}, created ${m_oldest_2}${m_oldest_3:+ ($m_oldest_3 days)}"
 else
 q="'"   # bash 3.2 (macOS) mis-parses nested quotes inside $( ) loops
 oldest=$(for f in "${files[@]}"; do
-  grep -q '^status: Done' "$f" && continue
+  grep -qE "$ST_DONE_RE" "$f" && continue
   d=$(awk -F"$q" '/^created_date:/{print substr($2,1,10); exit}' "$f"); i=$(awk -F': ' '/^id:/{print $2; exit}' "$f")
   echo "$d $i"
 done | sort | head -1)
@@ -151,8 +152,9 @@ fi
 fi
 # TASK-387: escaped defects = Done tasks whose changed files are touched again within 7 days by a fix commit (subject has "fix") of ANOTHER task; the reported defects= value above misses these.
 if [ -n "$py" ]; then
-$py - "$sincefull" <<'PY'
+$py - "$sincefull" "$ST_DONE" <<'PY'
 import re, subprocess, sys, pathlib, datetime
+ST_DONE = sys.argv[2]
 since = sys.argv[1]
 out = subprocess.run(["git", "log", "--since=" + since, "--reverse", "--name-only", "--format=@@%ct|%s"], capture_output=True, text=True).stdout
 commits = []
@@ -163,7 +165,7 @@ for blk in out.split("@@")[1:]:
     files = [f for f in files if f and not f.startswith(("backlog/", "docs/agent/retros/", "docs/agent/baselines/", "docs/agent/HANDOFF.md"))]
     commits.append((int(ts), subj, {"TASK-" + i for i in ids}, set(files)))
 done = {m.group(1) for f in pathlib.Path("backlog/tasks").glob("*.md") for t in [f.read_text(errors="replace")]
-        if re.search(r"^status: Done", t, re.M) for m in [re.search(r"^id: (TASK-[\d.]+)", t, re.M)] if m}
+        if re.search(r"^status: [\"']?" + re.escape(ST_DONE) + r"[\"']?[ \t]*$", t, re.M) for m in [re.search(r"^id: (TASK-[\d.]+)", t, re.M)] if m}
 pairs = {}
 for i, (t1, s1, ids1, f1) in enumerate(commits):
     if re.search(r"(?i)fix", s1) or not f1: continue
@@ -188,3 +190,5 @@ if [ -f scripts/context-report.py ] && [ -n "$py" ]; then
   *) echo "usage: not evaluable" ;;
   esac
 fi
+# TASK-484 extension point: project-owned scripts/local/retro-metrics-extra.sh appends its own numbers (args: the since value); never edit this file for that
+[ -f scripts/local/retro-metrics-extra.sh ] && { echo; bash scripts/local/retro-metrics-extra.sh "$since" 2>/dev/null; }

@@ -5,16 +5,17 @@
 # Batching: the first call per SINCE value asks scripts/done_since.py once for ALL backlog/tasks/*.md files (one git log), later calls only match the answer
 # (no process per task; cost used to be several processes x tasks). Files outside backlog/tasks and hosts without python3 use the per-file path below.
 _DS_DIR=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)
+. "$_DS_DIR/lib/status.sh"   # TASK-484: ST_DONE, ST_DONE_RE
 _DS_SINCE="" _DS_LIST="" _DS_READY=0
 _done_since_file() {
   local f=$1 since=$2 u c
-  grep -q '^status: Done' "$f" || return 1
+  grep -qE "$ST_DONE_RE" "$f" || return 1
   u=$(awk -F"'" '/^updated_date:/{s=$2; sub(/T/, " ", s); print substr(s,1,16); exit}' "$f")
   [ -n "$u" ] || u=$(awk -F"'" '/^created_date:/{s=$2; sub(/T/, " ", s); print substr(s,1,16); exit}' "$f")
   [ -z "$since" ] && return 0
   [[ "$u" < "$since" ]] && return 1   # cheap prefilter: a Done transition always bumps updated_date
   if [ -n "$(git log -1 --format=%H -- "$f" 2>/dev/null)" ] && git diff --quiet HEAD -- "$f" 2>/dev/null; then
-    c=$(TZ=UTC git log -1 --format=%cd --date=format-local:'%Y-%m-%d %H:%M' -G'^status: Done' -- "$f" 2>/dev/null)
+    c=$(TZ=UTC git log -1 --format=%cd --date=format-local:'%Y-%m-%d %H:%M' -G"^status: $(_st_re "$ST_DONE")" -- "$f" 2>/dev/null)
     [ -n "$c" ] || return 0
     [[ "$c" > "$since" || "$c" = "$since" ]]
   else

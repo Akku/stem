@@ -11,6 +11,9 @@ Only these kinds exist; nothing from task text is executed. Unknown or malformed
 Output: 'READY: TASK-x ...' per met condition, 'WAIT PROBLEM: ...' per unusable line, nothing otherwise.
 Test hook: STEM_BOOT_TIME=<epoch seconds> replaces the system boot time."""
 import datetime, os, pathlib, re, subprocess, sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+import stem_status
+ST = stem_status.load()   # TASK-484: status names (To Do / In Progress / Done by default)
 
 UTC = datetime.timezone.utc
 
@@ -79,7 +82,7 @@ def check(tid, args, tasks):
         want = set(args[3][7:].split(",")) if len(args) == 4 else None
         since = utc(ct)
         done = [t for t, (st, upd, lab) in tasks.items()
-                if t != tid and st == "Done" and upd > since and (want is None or want & lab)]
+                if t != tid and st == ST.done and upd > since and (want is None or want & lab)]
         if len(done) < int(args[2]): return None, None
         return f"{len(done)} of {args[2]} Done tasks{' (' + args[3] + ')' if want else ''} since {args[1]}", None
     if kind == "retros-since":
@@ -99,7 +102,7 @@ def main():
         text = f.read_text(errors="replace"); head = front(text)
         tid = field(head, "id") or f.name
         tasks[tid] = (field(head, "status"), field(head, "updated_date") or field(head, "created_date"), labels(head))
-        if tasks[tid][0] == "Done": continue
+        if tasks[tid][0] == ST.done: continue
         for line in text.splitlines():
             m = re.match(r"\s*Wait:\s*(.*)$", line)
             if m:

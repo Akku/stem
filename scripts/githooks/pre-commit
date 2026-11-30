@@ -21,6 +21,7 @@ if [ -n "$bad" ]; then
   exit 1
 fi
 
+. scripts/lib/status.sh   # TASK-484: ST_DONE from backlog/config.yml or scripts/local/status.conf
 # Done tasks must have all boxes checked and finished dependencies; only staged task files are checked.
 # Task file names contain spaces, so paths are passed NUL-separated.
 tasks=()
@@ -31,7 +32,7 @@ if [ ${#tasks[@]} -gt 0 ]; then
   if ! out=$(scripts/check-backlog.sh "${tasks[@]}" 2>&1); then
     echo "pre-commit: backlog check failed:" >&2
     echo "$out" | sed 's/^/  /' >&2
-    echo "Finish the task (check the boxes or move open work into a follow-up task and say so in the notes) or keep it In Progress." >&2
+    echo "Finish the task (check the boxes or move open work into a follow-up task and say so in the notes) or keep it in the active status ($ST_ACTIVE)." >&2
     exit 1
   fi
   [ -z "$out" ] || echo "$out" | sed 's/^/pre-commit: /' >&2   # notices (exit 0), e.g. missing Intent line
@@ -42,7 +43,7 @@ fi
 noout=()
 for f in "${tasks[@]}"; do
   [ -f "$f" ] || continue
-  if git diff --cached -U0 --no-color -- "$f" | grep -q -E '^\+status: Done[[:space:]]*$' \
+  if git diff --cached -U0 --no-color -- "$f" | grep -q -E "^\\+status: [\"']?$(_st_re "$ST_DONE")[\"']?[[:space:]]*\$" \
      && { ! git show ":$f" | grep -q -E '^Outcome:' || [ "$(git show ":$f" | grep -E '^Outcome:' | tail -1 | grep -ci 'pending')" -gt 0 ]; }; then noout+=("$f"); fi
 done
 if [ ${#noout[@]} -gt 0 ]; then
@@ -57,7 +58,7 @@ noev=()
 run_pass='(scripts/)?run\.sh[[:space:]]+[^[:space:]]+[[:space:]]+PASS[[:space:]]+[^[:space:]]'
 for f in "${tasks[@]}"; do
   [ -f "$f" ] || continue
-  if git diff --cached -U0 --no-color -- "$f" | grep -q -E '^\+status: Done[[:space:]]*$' \
+  if git diff --cached -U0 --no-color -- "$f" | grep -q -E "^\\+status: [\"']?$(_st_re "$ST_DONE")[\"']?[[:space:]]*\$" \
      && ! git show ":$f" | sed -n '/^<!-- SECTION:NOTES:BEGIN -->$/,/^<!-- SECTION:NOTES:END -->$/p' \
        | grep -q -E -e '^[[:space:]]*user-accepted:[[:space:]]*[^[:space:]]' \
          -e "^[[:space:]]*((AC|DoD)#[0-9]+:[[:space:]]+E2[[:space:]]+|evidence:[[:space:]]+)?$run_pass"; then
@@ -76,7 +77,7 @@ if git diff --cached --name-only --diff-filter=A | grep -q -E '^scripts/[^/]+\.(
   norev=()
   for f in "${tasks[@]}"; do
     [ -f "$f" ] || continue
-    if git diff --cached -U0 --no-color -- "$f" | grep -q -E '^\+status: Done[[:space:]]*$' \
+    if git diff --cached -U0 --no-color -- "$f" | grep -q -E "^\\+status: [\"']?$(_st_re "$ST_DONE")[\"']?[[:space:]]*\$" \
        && git show ":$f" | grep -q -i -E 'waive' && ! git show ":$f" | grep -q -i -E 'independent .*subagent|^Review \(independent'; then norev+=("$f"); fi
   done
   if [ ${#norev[@]} -gt 0 ]; then

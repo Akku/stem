@@ -3,6 +3,9 @@
 Usage: check-backlog-done.py FILE...   (env STEM_CHECK_CUTOFF 'YYYY-MM-DD HH:MM' or empty, STEM_PLAN_CHECK_SINCE, run from the repository root)
 Prints problem lines as the shell did; Done tasks of the recent window without an Outcome line as '@@noout <id>' (a notice, the shell collects them). Exit 1 when a problem was printed."""
 import os, pathlib, re, subprocess, sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+import stem_status
+ST = stem_status.load()   # TASK-484: status names
 
 cutoff = os.environ.get("STEM_CHECK_CUTOFF", "")
 since_pc = os.environ.get("STEM_PLAN_CHECK_SINCE", "2026-11-30")
@@ -11,7 +14,7 @@ OPEN = re.compile(r"^- \[ \] #", re.M)
 
 def field(text, key):   # awk -F': ' '/^key:/{print $2; exit}'
     m = re.search(r"^" + key + r":.*$", text, re.M)
-    return m.group(0).split(": ")[1] if m and ": " in m.group(0) else ""
+    return m.group(0).split(": ")[1].strip("'\"\r") if m and ": " in m.group(0) else ""
 
 
 def stamp(text, key, n):   # awk -F"'" '/^key:/{print substr($2,1,n); exit}'
@@ -38,7 +41,7 @@ def main(files):
     bad = 0
     for f in files:
         text = texts.get(f)
-        if text is None or field(text, "status") != "Done":
+        if text is None or field(text, "status") != ST.done:
             continue
         tid = field(text, "id")
         opn = len(OPEN.findall(text))
@@ -72,7 +75,7 @@ def main(files):
                 continue
             pre, num = dep.lower().rsplit("-", 1)
             st = status_by_key.get((pre, num.lstrip("0") if num.lstrip("0") else ""))
-            if st is not None and st != "Done":
+            if st is not None and st != ST.done:
                 print(f"{tid}: Done but depends on {dep} which is not Done"); bad = 1
     return bad
 

@@ -21,6 +21,9 @@ Python standard library only (macOS and Linux)."""
 import argparse, datetime, fnmatch, hashlib, json, os, pathlib, re, subprocess, sys, time, uuid
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # sibling module also when loaded by path
 import transcripts
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+import stem_status
+ST = stem_status.load()   # TASK-484: status names (To Do / In Progress / Done by default)
 
 ROLES = ("worker", "evaluator", "doctor", "planner", "retro", "applier")
 DEFAULT_PROMPT = ("Work on backlog task {task_id} following AGENTS.md. This is an unattended Tron mode session "
@@ -574,8 +577,8 @@ def gate(root, tron, task_id, base, acs_before, start_commit, branch, refs0):
         if task_id:
             path = files.get(task_id)
             status, acs, notes = parse_task(path.read_text()) if path else (None, [], "")
-            if status != "Done":
-                fails.append({"check": "status", "reason": f"status is {status}, not Done"})
+            if status != ST.done:
+                fails.append({"check": "status", "reason": f"status is {status}, not {ST.done}"})
             for ticked, n, t in acs:
                 if not ticked and is_probe(t):  # TASK-420 row 17: a usage probe stays open; the report lists it
                     why = probe_problem(root, task_id, n, t)
@@ -1245,7 +1248,7 @@ def release_parent(root, parent, new_task, blocked_status="Blocked"):
     text = task_files(root)[parent].read_text()
     if not is_blocked(text, blocked_status):
         return False
-    cmd = ["backlog", "task", "edit", parent, "-s", "To Do", "--append-notes", f"Released: the split to {new_task} removed what blocked this task"]
+    cmd = ["backlog", "task", "edit", parent, "-s", ST.todo, "--append-notes", f"Released: the split to {new_task} removed what blocked this task"]
     if "blocked" in labels_of(text):
         cmd += ["--remove-label", "blocked"]
     r = sh(cmd, root)
@@ -1425,7 +1428,7 @@ def close_split_parents(root, tron, journal):
         if not f:
             continue
         acs = parse_task(f.read_text())[1]
-        cmd = ["backlog", "task", "edit", pid, "-s", "Done"]
+        cmd = ["backlog", "task", "edit", pid, "-s", ST.done]
         notes = []
         for _, n, t in acs:
             cmd += ["--check-ac", str(n)]
@@ -1533,7 +1536,7 @@ def set_blocked(root, tron, task_id, note):
     status = tron.get("blocked_status", "Blocked")
     r = sh(["backlog", "task", "edit", task_id, "-s", status, "--append-notes", note], root)
     if r.returncode:
-        r = sh(["backlog", "task", "edit", task_id, "-s", "In Progress", "--add-label", "blocked", "--append-notes", note], root)
+        r = sh(["backlog", "task", "edit", task_id, "-s", ST.active, "--add-label", "blocked", "--append-notes", note], root)
     if r.returncode:
         raise TronError(f"could not mark {task_id} Blocked: {(r.stderr or r.stdout).strip()[:200]}")
     git_ok(root, "add", "-A", "--", "backlog")
@@ -3981,7 +3984,7 @@ def check_milestone(root, milestone, cfg_path=None, smoke=True, uid=None):
     for tid in ids:
         acted = re.sub(r"<!-- DOD:BEGIN -->.*?<!-- DOD:END -->", "", files[tid].read_text(), flags=re.S)  # DoD template lines are not acted on
         named = [x for x in prot_lits if x in acted]
-        if named and parse_task(files[tid].read_text())[0] != "Done":
+        if named and parse_task(files[tid].read_text())[0] != ST.done:
             warns.append(f"{tid} names protected paths ({', '.join(named[:3])}): a session that changes them stops the run; do it by hand or take the task out")
     if tron.get("retro_apply") == "on" and tron.get("retro") != "on":
         warns.append("tron.retro_apply is on but tron.retro is not: open experiments are checked, no new proposals are applied")
