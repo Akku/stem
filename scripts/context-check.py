@@ -6,7 +6,7 @@ tools and instructions is not session growth); with a known window (Claude: mode
 from the session log) at most 90 % of it.
 After a tool call (PostToolUse) the notice reaches the model as JSON additionalContext, so it also arrives during long work without a new prompt; the same once-per-level state applies and
 an already printed urgent level ends the hook before the log is read. Reads the hook JSON from stdin through hooklib.py (transcript_path, session_id); manual use: --transcript FILE; task-end check: --auto finds the current
-session log itself (Codex: CODEX_THREAD_ID; Claude: newest transcript of this directory) and also prints one line below the threshold;
+session log itself (Codex: CODEX_THREAD_ID; Claude: CLAUDE_CODE_SESSION_ID's own transcript in any project folder, else the newest of this directory) and also prints one line below the threshold;
 --auto --notice-only (used by scripts/run.sh, so agents without a prompt hook get the notice too) stays silent below it.
 Switched off per project with "context_warning": false in docs/agent/stem-config.json (the hook entry stays).
 Silent and exit 0 on any problem or below the threshold (hook mode). Numbers only, no transcript content is printed."""
@@ -65,14 +65,18 @@ def threshold(first, model):
     return min(t, window * 9 // 10) if window else t
 
 def current_log():
-    """Session log of the running agent: Codex by CODEX_THREAD_ID, else the newest Claude transcript of this directory."""
+    """Session log of the running agent: Codex by CODEX_THREAD_ID, Claude by CLAUDE_CODE_SESSION_ID, else the newest Claude transcript of this directory."""
     tid = os.environ.get("CODEX_THREAD_ID", "")
     if tid:
         home = os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex")
         hits = glob.glob(os.path.join(home, "sessions", "**", "*%s*.jsonl" % tid), recursive=True)
         if hits: return max(hits, key=os.path.getmtime)
-    slug = transcripts.slug(os.getcwd())
-    hits = glob.glob(os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"), "projects", slug, "*.jsonl"))
+    projects = os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"), "projects")
+    sid = os.environ.get("CLAUDE_CODE_SESSION_ID", "")  # the session's own transcript, whatever the cwd (product worktree) and parallel sessions (TASK-422)
+    if re.fullmatch(r"[A-Za-z0-9-]+", sid):
+        own = glob.glob(os.path.join(glob.escape(projects), "*", sid + ".jsonl"))
+        if own: return max(own, key=os.path.getmtime)
+    hits = glob.glob(os.path.join(glob.escape(projects), transcripts.slug(os.getcwd()), "*.jsonl"))
     return max(hits, key=os.path.getmtime) if hits else ""
 
 def state_path(sid):

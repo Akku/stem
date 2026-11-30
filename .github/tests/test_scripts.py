@@ -136,9 +136,21 @@ class ContextCheck(Sandbox):
         work = self.tmp / "my.proj"; work.mkdir()
         d = self.tmp / "claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(work.resolve())); d.mkdir(parents=True)
         write_jsonl(d / "s.jsonl", [assistant("claude-sonnet-5-5", 10000), assistant("claude-sonnet-5-5", 140000)])
-        r = run([sys.executable, str(SCRIPTS / "context-check.py"), "--auto"], work, {"TMPDIR": str(self.tmp), "CLAUDE_CONFIG_DIR": str(self.tmp / "claude"), "CODEX_THREAD_ID": ""})
+        r = run([sys.executable, str(SCRIPTS / "context-check.py"), "--auto"], work, {"TMPDIR": str(self.tmp), "CLAUDE_CONFIG_DIR": str(self.tmp / "claude"), "CODEX_THREAD_ID": "", "CLAUDE_CODE_SESSION_ID": ""})
         self.assertIn("CONTEXT NOTICE", r.stdout)
         self.assertIn("fresh session", r.stdout)
+
+    def test_auto_notice_from_other_directory_uses_own_session_transcript(self):  # TASK-422 AC#1, AC#2
+        home, other = self.tmp / "claude" / "projects", self.tmp / "wt"; other.mkdir()
+        proj = home / "-proj"; proj.mkdir(parents=True)
+        write_jsonl(proj / "mine-1.jsonl", [assistant("claude-sonnet-5-5", 10000), assistant("claude-sonnet-5-5", 140000)])
+        write_jsonl(proj / "other-2.jsonl", [assistant("claude-sonnet-5-5", 10000), assistant("claude-sonnet-5-5", 20000)])
+        os.utime(proj / "mine-1.jsonl", (1, 1))  # the parallel session's transcript is newer
+        env = {"TMPDIR": str(self.tmp), "CLAUDE_CONFIG_DIR": str(self.tmp / "claude"), "CODEX_THREAD_ID": ""}
+        r = run([sys.executable, str(SCRIPTS / "context-check.py"), "--auto", "--notice-only"], other, {**env, "CLAUDE_CODE_SESSION_ID": "mine-1"})
+        self.assertIn("CONTEXT NOTICE", r.stdout)
+        r = run([sys.executable, str(SCRIPTS / "context-check.py"), "--auto", "--notice-only"], other, {**env, "CLAUDE_CODE_SESSION_ID": "unknown-9"})
+        self.assertEqual(r.stdout, "")  # no id match and no transcript for the cwd: silent
 
 class ContextReport(Sandbox):
     def report(self, records, *args, cwd=None):
