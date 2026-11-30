@@ -1,6 +1,6 @@
 """Maps changed files to the fixture test files stem-check must run (TASK-374). Imported by stem-check.py.
 select(changed) returns the fixture files affected by the listed paths."""
-import fnmatch
+import fnmatch, os, tempfile
 
 ALL = ("test_scripts.py", "test_retro_run.py", "test_tron.py")
 TRON = ("scripts/tron.py", "scripts/session-start.sh", "scripts/githooks/pre-commit", "scripts/githooks/commit-msg",
@@ -22,3 +22,12 @@ def select(changed):
         if f.startswith(SCRIPTS): tests.add("test_scripts.py")
         if fnmatch.fnmatch(f, ".claude/skills/*/SKILL.md") and not f.startswith(".claude/skills/tron/"): tests.add("test_scripts.py")
     return tests
+
+
+def strict_git_env(env):
+    """TASK-386: env for test shards where git never guesses an identity (CI has none, macOS auto-detects one):
+    a raw commit without user.name/email or GIT_AUTHOR_*/GIT_COMMITTER_* fails locally as it does in CI."""
+    cfg = os.path.join(tempfile.mkdtemp(prefix="stem-gitcfg-"), "gitconfig")
+    with open(cfg, "w") as f:
+        f.write("[user]\n\tuseConfigOnly = true\n")
+    return dict(env, GIT_CONFIG_GLOBAL=cfg, GIT_CONFIG_NOSYSTEM="1")

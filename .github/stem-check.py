@@ -173,7 +173,7 @@ for fname, n in SHARDS:
         continue
     jobs[fname] = []
     for i in range(n):
-        env = dict(os.environ, STEM_TEST_SHARD=f"{i}/{n}")
+        env = dict(check_select.strict_git_env(os.environ), STEM_TEST_SHARD=f"{i}/{n}")  # TASK-386
         jobs[fname].append(subprocess.Popen(
             [sys.executable, str(root / ".github/tests" / fname)], env=env,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True))

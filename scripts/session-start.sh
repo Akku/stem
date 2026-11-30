@@ -62,6 +62,16 @@ if [ -z "${STEM_OFFLINE:-}" ] && [ -f .github/stem-check.py ] && command -v gh >
   [ -n "$prs" ] && { echo "STEM MAINTAINER: open pull requests (review, merge or close):"; echo "$prs"; }
   lb=$(git ls-remote --heads origin 'learning/*' 2>/dev/null | sed 's#.*refs/heads/##' | head -5)
   [ -n "$lb" ] && { echo "learning branches on origin:"; echo "$lb"; }
+  # TASK-386: red main CI must not stay unnoticed; silent when green, offline or gh fails
+  rd=$(gh run list --branch main --limit 30 --json conclusion,createdAt 2>/dev/null | python3 -c '
+import json, sys
+try: runs = [r for r in json.load(sys.stdin) if r.get("conclusion")]
+except Exception: runs = []
+if runs and runs[0]["conclusion"] == "failure":
+    i = 0
+    while i + 1 < len(runs) and runs[i + 1]["conclusion"] == "failure": i += 1
+    print(runs[i]["createdAt"][:10])' 2>/dev/null)
+  [ -n "$rd" ] && echo "product CI red since $rd (latest main run failed): look at it before new work"
 fi
 # switched off for start context (TASK-166/168, start-context.py): the agent must know what exists so it can suggest switching it on again
 so=$(python3 - 2>/dev/null <<'PY'

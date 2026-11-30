@@ -28,6 +28,19 @@ class Sandbox(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
 
 
+class StrictGitIdentity(Sandbox):
+    """TASK-386: shards run without an auto-detected git identity, as in CI."""
+    def test_raw_commit_without_identity_fails_but_explicit_identity_works(self):
+        sys.path.insert(0, str(ROOT / ".github")); import check_select
+        base = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_AUTHOR", "GIT_COMMITTER", "GIT_CONFIG"))}
+        env = check_select.strict_git_env(base)
+        subprocess.run(["git", "init", "-q"], cwd=self.tmp, env=env, check=True)
+        bad = subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", "x"], cwd=self.tmp, env=env, capture_output=True, text=True)
+        self.assertNotEqual(bad.returncode, 0, "raw commit must fail without identity")
+        ok = subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", "x"], cwd=self.tmp, env=dict(env, **GIT_ENV), capture_output=True, text=True)
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+
+
 class ContextCheck(Sandbox):
     def check(self, records, env=None):
         t = self.tmp / "t.jsonl"; write_jsonl(t, records)
