@@ -15,7 +15,7 @@ inside the project); TASK-n.md and
 DRAFT-n.md link to the task. Trailing punctuation stays outside the link.
 Left alone: fenced code blocks, other inline code (ID-only spans like `TASK-1/TASK-2` become linked code pieces),
 IDs and paths already inside a markdown link or URL. Any error shows the original text."""
-import json, os, re, subprocess, sys, tempfile, time, urllib.parse, urllib.request, zlib
+import json, os, re, sys, tempfile, time, urllib.parse, urllib.request, zlib
 import hooklib
 
 ID = re.compile(r"(?<![\w\-\[.])(TASK|DRAFT|doc|decision)-(\d+(?:\.\d+)?)(?!\w|-\d|\.\d|\.[A-Za-z]{1,5}\b|\]\()")
@@ -174,9 +174,6 @@ def transform(delta, root, state, base_fn=browser_base):
 
 def main():
     data = hooklib.read_input()
-    if data:
-        try: subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "probe.py"), "fire", "TASK-494#2", "--at", "scripts/task-links.py:main"], capture_output=True, timeout=5)
-        except Exception: pass  # usage probe (docs/agent/PROBES.md)
     delta = data.get("delta")
     if not isinstance(delta, str) or not re.search(r"[`~./]|TASK-|DRAFT-|doc-|decision-", delta): return
     root = os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd") or os.getcwd()
