@@ -859,7 +859,7 @@ class ScopedDispatch(Sandbox):
         self.dispatch.mkdir()
         cloned = run(["git", "clone", "-q", "--no-local", "--depth=1", "--no-tags", str(ROOT), str(self.repo)], self.tmp)
         self.assertEqual(cloned.returncode, 0, cloned.stderr)
-        for path in (".github/stem-check.py", ".github/check_select.py", ".github/tests/shard.py"):
+        for path in (".github/stem-check.py", ".github/check_select.py", ".github/tests/shard.py", ".github/module-pointers.py", "scripts/module.py"):
             shutil.copy2(ROOT / path, self.repo / path)
         for fixture in (self.repo / ".github/tests").glob("test_*.py"):
             fixture.write_text(
@@ -1841,6 +1841,44 @@ class ProofBlock(Sandbox):
         self.assertEqual(self.go(self.OK[:-2]).returncode, 2)
 
 
+class ModulePointers(Sandbox):
+    """TASK-356: .github/module-pointers.py fails on pointers to archived (off) module files."""
+    def check(self, root):
+        return run([sys.executable, str(ROOT / ".github/module-pointers.py"), str(root)], self.tmp)
+
+    def copy_with_off(self, *names):
+        copy = self.tmp / "copy"
+        shutil.copytree(ROOT, copy, symlinks=True, ignore=shutil.ignore_patterns(".git", "__pycache__", "local", ".agent-logs"))
+        for n in names:
+            r = run([sys.executable, str(SCRIPTS / "module.py"), "disable", n, "--root", str(copy)], copy)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return copy
+
+    def test_current_product_passes(self):
+        self.assertEqual(self.check(ROOT).returncode, 0)
+
+    def test_clean_after_module_disable(self):
+        r = self.check(self.copy_with_off("tron", "ux-designer", "market-analysis"))
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_stale_reference_row_and_path_pointer_fail(self):
+        copy = self.copy_with_off("tron")
+        adv = copy / "docs/agent/ADVANCED.md"
+        row = "| `R-TRON` | Tron mode (optional module): rule is in `docs/agent/TRON.md`, not here |"
+        adv.write_text(adv.read_text() + row + "\n")  # what a plain copy update left behind
+        ag = copy / "AGENTS.md"
+        ag.write_text(ag.read_text() + "\nSee `scripts/tron.py`.\n")
+        r = self.check(copy)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("docs/agent/ADVANCED.md:", r.stdout)
+        self.assertIn("reference row of off module tron", r.stdout)
+        self.assertIn("AGENTS.md:", r.stdout)
+        self.assertIn("points to archived tron file scripts/tron.py", r.stdout)
+
+    def test_active_module_may_be_named(self):
+        self.assertEqual(self.check(self.copy_with_off("ux-designer")).returncode, 0)
+
+
 class RetiredNames(Sandbox):
     def check(self, root):
         return run([sys.executable, str(ROOT / ".github/retired-names.py"), str(root)], self.tmp)
@@ -2194,6 +2232,16 @@ class ModuleTests(Sandbox):
         self.assertEqual((r / "x/a.md").read_text(), "A")
         self.assertEqual((r / "AGENTS.md").read_text(), "top\n**Skills**: s\n**Demo**: yes\nrest\n")
         self.assertIn("- demo: on - ", (r / "docs/agent/modules/INDEX.md").read_text())
+
+    def test_disable_of_already_archived_module_removes_stale_reference_rows(self):
+        """TASK-356: a module archived by hand (files moved by a plain copy update) still had its row in AGENTS.md."""
+        r = self.make()
+        (r / "docs/agent/modules/demo/files/x").mkdir(parents=True)
+        shutil.move(str(r / "x/a.md"), str(r / "docs/agent/modules/demo/files/x/a.md"))
+        self.assertIn("Demo", (r / "AGENTS.md").read_text())
+        self.assertEqual(self.mod("disable", "demo").returncode, 0)
+        self.assertNotIn("Demo", (r / "AGENTS.md").read_text())
+        self.assertIn("- demo: off - ", (r / "docs/agent/modules/INDEX.md").read_text())
 
     def test_partial_state_and_unknown_module_stop(self):
         self.make(); (self.tmp / "x/a.md").unlink()

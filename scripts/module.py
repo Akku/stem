@@ -117,6 +117,8 @@ class Mods:
         if state == "partial":
             raise ValueError(f"{name}: only part of its files exist; ask the user")
         if state == ("on" if enable else "off"):
+            if not enable:
+                self.refs(man, False)  # a module archived by a plain copy update keeps no reference rows (TASK-356)
             self.set_status(name, state, man["purpose"])
             print(f"{name}: already {state}")
             return

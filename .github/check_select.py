@@ -8,7 +8,7 @@ TRON = ("scripts/tron.py", "scripts/session-start.sh", "scripts/githooks/pre-com
         "docs/agent/DECISION_FRAME.md", "docs/agent/INVARIANTS.md", "docs/agent/PRECEDENTS.md", "docs/agent/TRON.md")
 RETRO = ("scripts/retro-run.py", ".github/tests/test_retro_run.py", "docs/agent/retro-topics",
          "docs/agent/retro-steps.json", ".claude/skills/retro/", ".claude/skills/stem-update/SKILL.md")
-SCRIPTS = ("scripts/", ".github/tests/test_scripts.py", ".github/rule-reach.py", ".github/retired-names.py", ".github/bump-version.sh",
+SCRIPTS = ("scripts/", ".github/tests/test_scripts.py", ".github/rule-reach.py", ".github/retired-names.py", ".github/module-pointers.py", ".github/bump-version.sh",
            ".claude/settings.json", ".claude/hooks/", "docs/agent/modules/", "docs/agent/stem-config.json", "docs/agent/model-classes.json", "docker/")
 EVERYTHING = (".github/stem-check.py", ".github/check_select.py", ".github/tests/shard.py", ".github/workflows/")
 
