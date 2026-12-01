@@ -6,7 +6,7 @@
 
 **Version 2.4.0** · ![License](https://img.shields.io/badge/license-MIT-green) ![Claude Code](https://img.shields.io/badge/Claude%20Code-tested-green) ![Codex](https://img.shields.io/badge/Codex-tested-green)
 
-[🇩🇪 Deutsch](README.de.md) · [Why](#why-stem) · [Evolution](#how-stem-evolves) · [For you?](#is-stem-for-you) · [Start](#get-started) · [Contents](#contents)
+[🇩🇪 Deutsch](README.de.md) · [Why](#why-stem) · [Evolution](#how-stem-evolves) · [For you?](#is-stem-for-you) · [Start](#get-started) · [How-to](#working-with-stem) · [Contents](#contents)
 
 </div>
 
@@ -72,6 +72,21 @@ macOS is tested. On other systems, agents or models the `port-check` skill adapt
 </details>
 
 See the [results page](docs/RESULTS.md) for three curves from using STEM on itself (dogfooding data, not a benchmark).
+
+## Working with STEM
+
+Patterns that work well in daily use (distilled from hundreds of real sessions). The short version: **the agent proposes, you steer with one letter.**
+
+1. **Start with the state, not a briefing.** Open a new session and say *"Read the handoff and continue with TASK-12"*, or just *"What is next?"*. The session-start summary already shows branch, open tasks and the handoff; you never re-explain.
+2. **Every change is a task.** Describe an idea in a few sentences and say *"create a task for this"* (a pasted prompt or field report works too). Work starts from the task, not from the chat. Open questions of yours become drafts, so nothing is lost.
+3. **Answer in one letter.** The agent asks with options and a recommendation. Reply `a`, `1a, 2c` or *"as recommended"*; add a constraint when you have one (*"a, but show me the changed text first"*). Several questions at once are normal.
+4. **Align before building anything unclear.** For a new or fuzzy feature ask for the `alignment` interview: one question at a time, you may stop at any point. Interface and module-boundary changes stay your decision.
+5. **Ask *why*.** Challenge recommendations (*"what did this experiment assume?"*, *"what would you recommend without my preference?"*). STEM works best when you question it.
+6. **Work in batches.** Say *"propose a batch"*. You approve related ready tasks once; the agent then works through them without further questions, each in its own session, with the model matched to the task size (small: mid-tier; large: strongest).
+7. **End sessions with `/handoff`, start the next one fresh.** Do it at every task or milestone boundary and whenever the context warning appears. Small sessions stay accurate and cheap; state lives in the files.
+8. **You approve what leaves your machine.** Ask to *"show me before pushing"*. Before a release, let the agent prepare changelog, version and tag and show them to you; you give the go.
+9. **Run a retro every few tasks.** Tell it what annoyed you; friction becomes a small change that the next retro checks. Brought-back run reports and field reports are the best input.
+10. **Parallel sessions are fine.** One session per task; do not intervene in a running one. Longer unattended work goes to [Tron mode](#optional-tron-mode-one-milestone-built-unattended).
 
 ## Optional: run Claude Code in a Docker sandbox
 

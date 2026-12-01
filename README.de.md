@@ -6,7 +6,7 @@
 
 **Version 2.4.0** · ![License](https://img.shields.io/badge/license-MIT-green) ![Claude Code](https://img.shields.io/badge/Claude%20Code-getestet-green) ![Codex](https://img.shields.io/badge/Codex-getestet-green)
 
-[🇬🇧 English](README.md) · [Warum](#warum-stem) · [Evolution](#wie-stem-sich-weiterentwickelt) · [Für dich?](#ist-stem-etwas-für-dich) · [Loslegen](#loslegen) · [Inhalt](#inhalt)
+[🇬🇧 English](README.md) · [Warum](#warum-stem) · [Evolution](#wie-stem-sich-weiterentwickelt) · [Für dich?](#ist-stem-etwas-für-dich) · [Loslegen](#loslegen) · [How-to](#mit-stem-arbeiten) · [Inhalt](#inhalt)
 
 </div>
 
@@ -72,6 +72,21 @@ macOS ist getestet. Auf anderen Systemen, Agenten oder Modellen passt der Skill 
 </details>
 
 Drei Kurven aus der Nutzung von STEM an sich selbst (Dogfooding-Daten, kein Benchmark): [Ergebnisseite](docs/RESULTS.md), auf Englisch.
+
+## Mit STEM arbeiten
+
+Muster, die sich im Alltag bewährt haben (aus hunderten echter Sessions abgeleitet). Kurzfassung: **Der Agent schlägt vor, du steuerst mit einem Buchstaben.**
+
+1. **Mit dem Stand starten, nicht mit einem Briefing.** Neue Session öffnen und sagen *„Lies die Übergabe und mach mit TASK-12 weiter“* oder einfach *„Was liegt an?“*. Die Startzusammenfassung zeigt Branch, offene Tasks und Übergabe; du erklärst nichts neu.
+2. **Jede Änderung ist ein Task.** Beschreibe eine Idee in ein paar Sätzen und sag *„lege dafür einen Task an“* (ein eingefügter Prompt oder Feldbericht geht auch). Gearbeitet wird am Task, nicht im Chat. Deine offenen Fragen werden zu Entwürfen, nichts geht verloren.
+3. **Mit einem Buchstaben antworten.** Der Agent fragt mit Optionen und Empfehlung. Antworte `a`, `1a, 2c` oder *„wie empfohlen“*; ergänze eine Bedingung, wenn du eine hast (*„a, aber zeig mir vorher den geänderten Text“*). Mehrere Fragen auf einmal sind normal.
+4. **Unklares erst abstimmen.** Bei neuen oder unscharfen Features den `alignment`-Interview-Skill anfordern: eine Frage nach der anderen, du darfst jederzeit abbrechen. Schnittstellen- und Modulgrenzen bleiben deine Entscheidung.
+5. **Frag nach dem Warum.** Hinterfrage Empfehlungen (*„Welche Annahme steckte im Experiment?“*, *„Was würdest du ohne meine Vorliebe empfehlen?“*). STEM funktioniert am besten, wenn du es hinterfragst.
+6. **In Batches arbeiten.** Sag *„schlag einen Batch vor“*. Du genehmigst zusammengehörige, bereite Tasks einmal; der Agent arbeitet sie ohne weitere Rückfragen ab, jeden in einer eigenen Session, mit zur Task-Größe passendem Modell (klein: mittleres Modell; groß: stärkstes).
+7. **Sessions mit `/handoff` beenden, die nächste frisch starten.** An jeder Task- oder Meilensteingrenze und bei jeder Kontextwarnung. Kleine Sessions bleiben genau und günstig; der Stand liegt in Dateien.
+8. **Du gibst frei, was deinen Rechner verlässt.** Sag *„zeig es mir vor dem Push“*. Vor einem Release lässt du Changelog, Version und Tag vorbereiten und zeigen; du gibst das Go.
+9. **Alle paar Tasks eine Retro.** Sag, was dich geärgert hat; aus Reibung wird eine kleine Änderung, die die nächste Retro prüft. Mitgebrachte Lauf- und Feldberichte sind der beste Input.
+10. **Parallele Sessions sind okay.** Eine Session pro Task; in laufende greifst du nicht ein. Längere unbeaufsichtigte Arbeit gehört in den [Tron-Modus](#optional-tron-modus-ein-meilenstein-unbeaufsichtigt-gebaut).
 
 ## Optional: Claude Code in einer Docker-Sandbox
 
