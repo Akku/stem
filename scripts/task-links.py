@@ -8,7 +8,9 @@ Link target per ID (only IDs whose file exists in backlog/tasks, backlog/complet
   otherwise, and every draft (the browser has no draft page) -> relative link to the task file
 Port: env STEM_BACKLOG_PORT, else the line "<project folder name>=<port>" in .backlog-ports in the project's parent folder
 (one browser per project on a fixed port), else default_port in backlog/config.yml, else 6420. "Reachable" means
-/api/config on that port answers with this project's project_name; the answer is cached for 60 seconds.
+/api/config on that port answers with this project's project_name. The hook itself never asks the network (TASK-525):
+it uses the cached answer (fresh for 60 seconds, used up to 1 hour) and a detached process refreshes it, so the first
+call without an answer links the file and a stopped browser may be linked once more.
 File paths (TASK-474): a token with a slash or a file extension, in plain text or as a whole inline-code span, optionally
 with :line, becomes a relative link when it names an existing file (relative to the project, ../ allowed; absolute only
 inside the project); TASK-n.md and
@@ -16,9 +18,9 @@ DRAFT-n.md link to the task. Trailing punctuation stays outside the link.
 Left alone: fenced code blocks, other inline code (ID-only spans like `TASK-1/TASK-2` become linked code pieces),
 IDs and paths already inside a markdown link or URL. Any error shows the original text.
 Diagnostic log (TASK-524, off by default): with env STEM_TASK_LINKS_LOG=<file> every call appends one line
-"<UTC time> mid=<message_id> len=<delta length> final=<0|1> result=<linked|unchanged|no-input|skipped|error:<type>: <msg>> ms=<duration> browser=<yes|no|not-probed|cached-yes|cached-no>".
+"<UTC time> mid=<message_id> len=<delta length> final=<0|1> result=<linked|unchanged|no-input|skipped|error:<type>: <msg>> ms=<duration> browser=<cached-yes|cached-no|stale-yes|stale-no|unknown|not-probed>".
 Never the reply text. Set it for a session via "env" in .claude/settings.local.json, then read the file."""
-import json, os, re, sys, tempfile, time, urllib.parse, urllib.request, zlib
+import json, os, re, subprocess, sys, tempfile, time, urllib.parse, urllib.request, zlib
 import hooklib
 
 ID = re.compile(r"(?<![\w\-\[.])(TASK|DRAFT|doc|decision)-(\d+(?:\.\d+)?)(?!\w|-\d|\.\d|\.[A-Za-z]{1,5}\b|\]\()")
@@ -29,7 +31,10 @@ PATH = re.compile(r"(?<![\w/.\-\[`~@:\\])((?:\.{1,2}/|/)?[\w\-][\w.\-]*(?:/[\w.\
 TASK_FILE = re.compile(r"(TASK|DRAFT|doc|decision)-(\d+(?:\.\d+)?)\.md")
 # spans that must stay untouched: inline code, markdown links/images, bare URLs
 SKIP = re.compile(r"`[^`\n]*`|!?\[[^\]\n]{0,300}\][(\[][^)\]\n]{0,500}[)\]]|<?https?://[^\s>)]+>?")
-CACHE_SECONDS = 60
+CACHE_SECONDS = 60     # a browser answer this young is used as it is
+STALE_SECONDS = 3600   # an older one is still used while it is refreshed; beyond this the file is linked
+RETRY_SECONDS = 5      # at most one new probe per project in this time
+PROBE_TIMEOUT = 2.0    # only the detached probe waits this long
 BROWSER_PAGE = {"TASK": "tasks", "doc": "documentation", "decision": "decisions"}  # Backlog.md browser routes
 
 
@@ -55,30 +60,57 @@ def browser_port(root, default_port):
     return default_port or 6420
 
 
-PROBE = ["not-probed"]  # how the Backlog.md browser was found in this run (for the diagnostic log)
+PROBE = ["not-probed"]  # what was known about the Backlog.md browser in this run (for the diagnostic log)
+
+
+def cache_path(root):
+    return os.path.join(tempfile.gettempdir(), "stem-task-links-%08x.json" % zlib.crc32(root.encode()))
+
+
+def write_cache(root, data):
+    path = cache_path(root); part = "%s.%d" % (path, os.getpid())
+    try:
+        with open(part, "w", encoding="utf-8") as f: json.dump(data, f)
+        os.replace(part, path)  # a parallel call never reads half a file
+    except OSError: pass
+
+
+def probe(root, name, port):
+    """Asks the port and stores the answer. Runs only in the detached process of start_probe: nothing waits for it."""
+    base = None
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:%d/api/config" % port, timeout=PROBE_TIMEOUT) as r:
+            if json.loads(r.read().decode("utf-8", "replace")).get("projectName") == name: base = "http://localhost:%d" % port
+    except Exception: pass
+    write_cache(root, {"root": root, "port": port, "base": base, "at": time.time()})
+
+
+def start_probe(root, name, port):
+    kw = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}  # never hold the hook's pipes
+    if os.name == "nt": kw["creationflags"] = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
+    else: kw["start_new_session"] = True
+    try: subprocess.Popen([sys.executable, os.path.abspath(__file__), "--probe", root, name, str(port)], **kw)
+    except OSError: pass
 
 
 def browser_base(root):
-    """http://localhost:<port> when this project's Backlog.md browser answers, else None (cached per project)."""
+    """http://localhost:<port> when this project's Backlog.md browser answered last time, else None. Never touches the
+    network: an old or missing answer is refreshed by a detached process for the next call."""
     name, default_port = project_name(root)
     if not name: return None
     port = browser_port(root, default_port)
-    cache = os.path.join(tempfile.gettempdir(), "stem-task-links-%08x.json" % zlib.crc32(root.encode()))
     try:
-        with open(cache, encoding="utf-8") as f: c = json.load(f)
-        if c.get("root") == root and c.get("port") == port and time.time() - c.get("at", 0) < CACHE_SECONDS:
-            PROBE[0] = "cached-yes" if c.get("base") else "cached-no"
-            return c.get("base")
-    except (OSError, ValueError): pass
-    base = None
-    try:
-        with urllib.request.urlopen("http://127.0.0.1:%d/api/config" % port, timeout=0.4) as r:
-            if json.loads(r.read().decode("utf-8", "replace")).get("projectName") == name: base = "http://localhost:%d" % port
-    except Exception: pass
-    PROBE[0] = "yes" if base else "no"
-    try:
-        with open(cache, "w", encoding="utf-8") as f: json.dump({"root": root, "port": port, "base": base, "at": time.time()}, f)
-    except OSError: pass
+        with open(cache_path(root), encoding="utf-8") as f: c = json.load(f)
+        if c.get("root") != root or c.get("port") != port: c = {}
+    except (OSError, ValueError, AttributeError): c = {}
+    now = time.time()
+    age = now - c.get("at", 0)
+    base = c.get("base") if age < STALE_SECONDS else None
+    known = "unknown" if age >= STALE_SECONDS else "%s-%s" % ("cached" if age < CACHE_SECONDS else "stale", "yes" if base else "no")
+    PROBE[0] = known
+    if age >= CACHE_SECONDS and now - c.get("tried", 0) >= RETRY_SECONDS:
+        write_cache(root, dict(c, root=root, port=port, tried=now))
+        start_probe(root, name, port)
     return base
 
 
@@ -219,6 +251,7 @@ def run(data):
 
 
 def main():
+    if sys.argv[1:2] == ["--probe"] and len(sys.argv) == 5: return probe(sys.argv[2], sys.argv[3], int(sys.argv[4]))
     started, data, result, out = time.time(), {}, "error:", None
     log = os.environ.get("STEM_TASK_LINKS_LOG")
     try:

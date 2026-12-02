@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fixture tests for STEM scripts (STEM maintenance only; run by stem-check.py or directly: python3 .github/tests/test_scripts.py).
 Each test builds its own sandbox repository or transcript folder in a temp dir, so nothing depends on the real project."""
-import json, os, pathlib, re, shutil, subprocess, sys, tempfile, time, unittest
+import json, os, pathlib, re, shutil, socket, subprocess, sys, tempfile, time, unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 SCRIPTS = ROOT / "scripts"
@@ -1283,6 +1283,76 @@ class TaskLinks(Sandbox):
         (self.proj / "backlog/tasks/task-7.1 - Sub.md").write_text("x")
         (self.proj / "backlog/drafts/draft-2 - Two.md").write_text("x")
 
+    def known(self, port, name="Demo"):
+        """Fill the browser cache the way the detached probe does."""
+        r = run([sys.executable, str(SCRIPTS / "task-links.py"), "--probe", str(self.proj), name, str(port)], self.proj, {"TMPDIR": str(self.tmp)})
+        self.assertEqual(r.returncode, 0)
+
+    def cache(self):
+        found = list(self.tmp.glob("stem-task-links-????????.json"))
+        try: return json.loads(found[0].read_text()) if found else {}
+        except ValueError: return {}
+
+    def wait_for_cache(self, check):
+        end = time.time() + 10
+        while time.time() < end:
+            c = self.cache()
+            if "at" in c and check(c): return c
+            time.sleep(0.05)
+        self.fail("the background probe did not write the expected answer: %r" % self.cache())
+
+    def age_cache(self, seconds):
+        path = next(self.tmp.glob("stem-task-links-????????.json")); c = json.loads(path.read_text())
+        c["at"] -= seconds; c.pop("tried", None); path.write_text(json.dumps(c))
+
+    def hung(self):
+        s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(16); self.addCleanup(s.close)  # accepts, never answers
+        return s.getsockname()[1]
+
+    def test_cache_miss_links_file_and_probes_in_the_background(self):
+        port = self.serve("Demo")
+        self.assertIn("[TASK-7](backlog/tasks/", self.hook("TASK-7", port))
+        self.wait_for_cache(lambda c: c["base"])
+        self.assertIn("[TASK-7](http://localhost:%d/tasks/task-7)" % port, self.hook("TASK-7", port))
+
+    def test_stale_answer_is_used_once_and_refreshed_old_answer_is_dropped(self):
+        port = self.hung()
+        self.known(port)  # nothing answers: base None
+        path = next(self.tmp.glob("stem-task-links-????????.json")); c = json.loads(path.read_text())
+        c["base"] = "http://localhost:%d" % port; path.write_text(json.dumps(c))
+        self.age_cache(120)
+        self.assertIn("http://localhost:%d/tasks/task-7" % port, self.hook("TASK-7", port))
+        self.assertIn("tried", self.cache())  # a refresh was started
+        self.wait_for_cache(lambda c: c["base"] is None)
+        self.assertIn("[TASK-7](backlog/tasks/", self.hook("TASK-7", port))
+        path.write_text(json.dumps(dict(c, at=time.time() - 7200)))
+        self.assertIn("[TASK-7](backlog/tasks/", self.hook("TASK-7", port))
+
+    def test_hung_browser_never_delays_the_display(self):
+        port = self.hung(); log = self.tmp / "tl.log"
+        started = time.time()
+        r = self.hook_log(json.dumps({"delta": "TASK-7", "message_id": "h"}), log, port)
+        took = time.time() - started
+        self.assertIn("backlog/tasks/", r.stdout)
+        self.assertLess(took, 1.5)  # the probe alone waits 2 s
+        self.assertIn("browser=unknown", log.read_text())
+        self.assertLess(int(re.search(r" ms=(\d+) ", log.read_text()).group(1)), 300)
+        self.wait_for_cache(lambda c: c["base"] is None)
+
+    def test_late_stdin(self):
+        env = dict(os.environ, CLAUDE_PROJECT_DIR=str(self.proj), TMPDIR=str(self.tmp), STEM_TASK_LINKS_LOG=str(self.tmp / "tl.log"))
+        for delay, expected in ((0.2, "result=linked"), (1.5, "result=no-input")):
+            p = subprocess.Popen([sys.executable, str(SCRIPTS / "task-links.py")], cwd=str(self.proj), env=env, text=True,
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            time.sleep(delay)
+            try: p.stdin.write(json.dumps({"delta": "TASK-7", "message_id": "late"})); p.stdin.close()
+            except (BrokenPipeError, OSError): pass
+            p.wait(timeout=10); p.stdout.close(); p.stderr.close()
+            try: p.stdin.close()
+            except (BrokenPipeError, OSError): pass
+            self.assertEqual(p.returncode, 0)
+            self.assertIn(expected, (self.tmp / "tl.log").read_text().splitlines()[-1])
+
     def hook(self, delta, port=None, msg="m1"):
         env = {"CLAUDE_PROJECT_DIR": str(self.proj), "TMPDIR": str(self.tmp)}
         if port: env["STEM_BACKLOG_PORT"] = str(port)
@@ -1309,7 +1379,7 @@ class TaskLinks(Sandbox):
 
     def test_diagnostic_log_lines_without_reply_text(self):
         log = self.tmp / "tl.log"
-        port = self.serve("Demo")
+        port = self.serve("Demo"); self.known(port)
         for stdin in (json.dumps({"delta": "SECRETWORD TASK-7", "message_id": "a1", "final": True}),   # linked
                       json.dumps({"delta": "SECRETWORD plain", "message_id": "a2"}),                     # skipped
                       json.dumps({"delta": "SECRETWORD ./nothing.zz", "message_id": "a3"}),              # unchanged
@@ -1318,7 +1388,7 @@ class TaskLinks(Sandbox):
         lines = log.read_text().splitlines()
         self.assertEqual(len(lines), 5)
         self.assertNotIn("SECRETWORD", log.read_text())
-        self.assertRegex(lines[0], r"^\d{4}-\d\d-\d\dT[\d:]+Z mid=a1 len=\d+ final=1 result=linked ms=\d+ browser=(yes|cached-yes)$")
+        self.assertRegex(lines[0], r"^\d{4}-\d\d-\d\dT[\d:]+Z mid=a1 len=\d+ final=1 result=linked ms=\d+ browser=cached-yes$")
         self.assertIn("mid=a2", lines[1]); self.assertIn("result=skipped", lines[1]); self.assertIn("final=0", lines[1])
         self.assertIn("result=unchanged", lines[2])
         self.assertIn("result=no-input", lines[3]); self.assertIn("len=-1", lines[3])
@@ -1346,7 +1416,7 @@ class TaskLinks(Sandbox):
         self.assertIn("[DRAFT-2](backlog/drafts/draft-2%20-%20Two.md)", out)
 
     def test_browser_links_when_this_projects_browser_answers(self):
-        port = self.serve("Demo")
+        port = self.serve("Demo"); self.known(port)
         out = self.hook("TASK-7 and DRAFT-2", port)
         self.assertIn("[TASK-7](http://localhost:%d/tasks/task-7)" % port, out)
         self.assertIn("[DRAFT-2](backlog/drafts/", out)  # the browser has no draft page
@@ -1356,17 +1426,17 @@ class TaskLinks(Sandbox):
         self.assertIn("[doc-6](backlog/docs/doc-6%20-%20Design.md)", out)
         self.assertIn("[`decision-11`](backlog/decisions/decision-11%20-%20Pick.md)", out)
         self.assertIn("doc-99.", out); self.assertNotIn("[doc-99]", out)  # no file, no link
-        port = self.serve("Demo")
+        port = self.serve("Demo"); self.known(port)
         out = self.hook("doc-6 and decision-11", port)
         self.assertIn("[doc-6](http://localhost:%d/documentation/doc-6)" % port, out)
         self.assertIn("[decision-11](http://localhost:%d/decisions/decision-11)" % port, out)
 
     def test_other_projects_browser_is_not_used(self):
-        port = self.serve("Other")
+        port = self.serve("Other"); self.known(port)
         self.assertIn("[TASK-7](backlog/tasks/", self.hook("TASK-7", port))
 
     def test_port_from_parent_ports_file(self):
-        port = self.serve("Demo")
+        port = self.serve("Demo"); self.known(port)
         (self.tmp / ".backlog-ports").write_text("other=1\nproj=%d\n" % port)
         self.assertIn("http://localhost:%d/tasks/task-7" % port, self.hook("TASK-7"))
 
