@@ -7,11 +7,6 @@ cd "$(dirname "$0")/.." || exit 1
 files=("$@"); [ ${#files[@]} -gt 0 ] || files=(backlog/tasks/*.md)
 status_of() { awk '/^status:/{sub(/^status: */,""); print; exit}' "$1" | sed "s/\r\$//; s/^['\"]//; s/['\"]\$//"; }
 bad=0
-# Recently closed tasks need the Outcome line (R-LIFECYCLE 1.6); older ones are not reported.
-days=${STEM_OUTCOME_DAYS:-7}; noout=()   # notice only (exit code unaffected, so the pre-commit guard never blocks on old tasks)
-cutoff=$(date -u -d "$days days ago" '+%Y-%m-%d %H:%M' 2>/dev/null || date -u -v-"${days}"d '+%Y-%m-%d %H:%M' 2>/dev/null || true)
-# Optional start date (file docs/agent/outcome-since, "YYYY-MM-DD"): tasks closed before it are never reported, so old tasks need no backfill.
-if [ -f docs/agent/outcome-since ]; then since=$(head -1 docs/agent/outcome-since | tr -d ' \r'); [ -n "$cutoff" ] && [ "$since 00:00" \> "$cutoff" ] && cutoff="$since 00:00"; fi
 # Duplicate task IDs (e.g. two sessions or two projects creating the same number): always checked across all tasks, including
 # archived and completed ones: backlog.md 1.57+ makes 'task list' and 'search' exit with an error while any duplicate exists (TASK-488).
 idf=(); for f in backlog/tasks/*.md backlog/archive/tasks/*.md backlog/completed/*.md; do [ -f "$f" ] && idf+=("$f"); done   # an unmatched glob would stop BSD awk
@@ -34,7 +29,7 @@ if [ $# -gt 0 ]; then
   done
 fi
 # TASK-444/TASK-334: for tasks set Done on or after STEM_PLAN_CHECK_SINCE (default 2026-11-30): a size-M/L task needs a 'Plan check:' line
-# (adjacent states, defect class, sibling-copy search; R-LIFECYCLE plan rules) and defects=unknown in the Outcome line needs a 'Wait:' line (wait-check).
+# (adjacent states, defect class, sibling-copy search; R-LIFECYCLE plan rules).
 since_pc=${STEM_PLAN_CHECK_SINCE:-2026-11-30}
 # TASK-481: the Done checks run in ONE python process (scripts/check-backlog-done.py; the shell loop below spawned ~15 processes per Done task and took
 # minutes on a mature backlog). The shell loop stays as fallback for hosts without python3; a python failure is reported as a problem, never as ok.
@@ -54,14 +49,9 @@ for f in "${files[@]}"; do
     [ "$calls" = 1 ] && open=$((open - 1))
   done < <(sed -n '/<!-- AC:BEGIN -->/,/<!-- AC:END -->/p' "$f" | grep '^- \[ \] #')
   if [ "$open" -gt 0 ]; then echo "$id: Done with $open unchecked box(es) (an AC only later real use can prove: usage probe, docs/agent/PROBES.md)"; bad=1; fi
-  if [ -n "$cutoff" ] && ! grep -q '^Outcome:' "$f"; then
-    upd=$(awk -F"'" '/^updated_date:/{s=$2; sub(/T/, " ", s); print substr(s,1,16); exit}' "$f")
-    if [ -n "$upd" ] && [ ! "$upd" \< "$cutoff" ]; then noout+=("$id"); fi
-  fi
   upd_d=$(awk -F"'" '/^updated_date:/{print substr($2,1,10); exit}' "$f")
   if [ -n "$upd_d" ] && [ ! "$upd_d" \< "$since_pc" ]; then
     if grep -qE '^  - size-[ML]$' "$f" && ! grep -q '^Plan check:' "$f"; then echo "$id: size-M/L task Done without a 'Plan check:' line (adjacent states, defect class, search for sibling copies; R-LIFECYCLE plan rules)"; bad=1; fi
-    if grep -E '^Outcome:' "$f" | grep -q 'defects=unknown' && ! grep -q '^Wait:' "$f"; then echo "$id: Done with defects=unknown in the Outcome line and no 'Wait:' line (attach a wait-check, e.g. 'Wait: retros-since <date> 1 -- check defects')"; bad=1; fi
   fi
   for dep in $(awk '/^dependencies:/{d=1; next} d&&/^  - /{print $2; next} d{exit}' "$f"); do
     pre=$(echo "${dep%-*}" | tr 'A-Z' 'a-z'); n=${dep##*-}   # honours custom task prefixes and zero-padded ids
@@ -71,11 +61,10 @@ for f in "${files[@]}"; do
 done
 }
 if command -v python3 >/dev/null 2>&1 && [ -f scripts/check-backlog-done.py ]; then
-  pyout=$(STEM_CHECK_CUTOFF=$cutoff STEM_PLAN_CHECK_SINCE=$since_pc python3 scripts/check-backlog-done.py "${files[@]}"); pyrc=$?
+  pyout=$(STEM_PLAN_CHECK_SINCE=$since_pc python3 scripts/check-backlog-done.py "${files[@]}"); pyrc=$?
   while IFS= read -r ln; do
     case "$ln" in
       '') ;;
-      '@@noout '*) noout+=("${ln#@@noout }") ;;
       *) echo "$ln" ;;
     esac
   done <<< "$pyout"
@@ -83,7 +72,6 @@ if command -v python3 >/dev/null 2>&1 && [ -f scripts/check-backlog-done.py ]; t
 else
   done_checks_shell
 fi
-if [ ${#noout[@]} -gt 0 ]; then echo "notice: ${#noout[@]} Done task(s) of the last $days days lack an Outcome line (R-LIFECYCLE 1.6; corrections=N rework=Nmin defects=N, or unknown): ${noout[*]:0:6}$([ ${#noout[@]} -gt 6 ] && echo ' ...')"; fi
 if [ ${#noint[@]} -gt 0 ]; then echo "notice: ${#noint[@]} changed task(s) lack an 'Intent:' line of at least ${STEM_INTENT_MIN:-10} characters at the start of the description (R-LIFECYCLE 1.1; what the user wants to achieve and why): ${noint[*]:0:6}"; fi
 # Decision records (R-DECISION): sections Context, Decision, Consequences and a valid status.
 for d in backlog/decisions/*.md; do

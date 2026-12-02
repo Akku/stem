@@ -105,8 +105,9 @@ for f in "${files[@]}"; do
 done
 fi
 echo "task intake in period: $created_p created, $done_p done"
-# Post-acceptance record (R-LIFECYCLE 1.6): done tasks in the period with a note line "Outcome: corrections=N rework=Nmin defects=N" (any value may be unknown); tasks without the line count as unrecorded, never dropped.
-if [ "$m_ok" = 1 ]; then oc_rec=$m_outcome; oc_unk=$m_outcome_2; oc_corr=$m_outcome_3; oc_def=$m_outcome_4; else
+# Post-acceptance record (R-LIFECYCLE 1.6, TASK-514): derived from git, nothing is typed. rework = commits after the Done commit that start with the task ID (and minutes until the last one); defects = later fix commits of other tasks that name the task ID. Legacy "Outcome:" note lines are still read and reported separately.
+if [ "$m_ok" = 1 ]; then oc_rec=$m_outcome; oc_unk=$m_outcome_2; oc_corr=$m_outcome_3; oc_def=$m_outcome_4; dv_t=$m_derived; dv_rw=$m_derived_2; dv_min=$m_derived_3; dv_def=$m_derived_4; else
+dv_t=0; dv_rw=0; dv_min=0; dv_def=0
 oc_rec=0; oc_unk=0; oc_corr=0; oc_def=0
 for f in "${files[@]}"; do
   [ -f "$f" ] || continue
@@ -119,7 +120,12 @@ for f in "${files[@]}"; do
   oc_corr=$((oc_corr+${c:-0})); oc_def=$((oc_def+${d:-0}))
 done
 fi
-echo "post-acceptance record: $oc_rec of $done_p accepted tasks have an Outcome line ($((done_p-oc_rec)) unrecorded, $oc_unk with unknown values); corrections $oc_corr, later defects $oc_def (known values only)"
+if [ "$m_ok" = 1 ]; then
+echo "post-acceptance record (derived from git): $dv_rw rework commit(s), $dv_min min after Done, in $dv_t of $done_p accepted tasks; later defects $dv_def (fix commits of other tasks naming a Done task)"
+else
+echo "post-acceptance record (derived from git): not available without python3"
+fi
+[ "$oc_rec" -gt 0 ] && echo "legacy Outcome lines: $oc_rec of $done_p accepted tasks ($oc_unk with unknown values); corrections $oc_corr, defects $oc_def (known values only)"
 # TASK-312: accepted tasks in the period without verify evidence (no PASS line, no 'user-accepted:' line); target 0
 if [ "$m_ok" = 1 ]; then noev=$m_noev; noev_ids=$m_noev_2; else
 noev=0; noev_ids=""

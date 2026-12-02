@@ -10,7 +10,7 @@ GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAM
 def task_text(n, status, created, updated, deps=()):
     ac = "- [x] #1 first" if status == "Done" else "- [ ] #1 first"
     dep = "dependencies:\n" + "".join(f"  - TASK-{d}\n" for d in deps) if deps else "dependencies: []\n"
-    notes = "Outcome: corrections=0 rework=0min defects=0\nPASS ok\n" if status == "Done" else ""
+    notes = "PASS ok\n" if status == "Done" else ""
     labels = "  - size-M\n" if n % 3 == 0 else "  - size-S\n"
     pc = "Plan check: adjacent states checked\n" if n % 3 == 0 and status == "Done" else ""
     return (f"---\nid: TASK-{n}\ntitle: Task {n}\nstatus: {status}\ncreated_date: '{created}'\nupdated_date: '{updated}'\n"

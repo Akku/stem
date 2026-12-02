@@ -128,7 +128,7 @@ An AC that can only be proven by later real use may carry a usage probe (`[probe
 
 Use the repository's existing completion mechanism to record what changed and the evidence that supports completion. Prefer concise, reproducible evidence over long descriptions of everything the agent did.
 
-At close, add one note line `Outcome: corrections=N rework=Nmin defects=N` (user corrections after acceptance proposals, rework minutes, defects found later; write `unknown` for any value you cannot tell). `scripts/retro-metrics.sh` counts these lines and reports tasks without one as unrecorded. `defects=unknown` needs a wait-check: a `Wait:` note line (`scripts/wait-check.py` kinds) that makes the task show READY when the defect question can be answered; `scripts/check-backlog.sh` flags a Done task (from 2026-11-30) with `defects=unknown` and no `Wait:` line.
+Nothing is typed at close: `scripts/retro-metrics.sh` derives the post-acceptance record from git (TASK-514). Rework = commits after the task's Done commit whose subject starts with the task ID (count, minutes until the last one); defects = later fix commits of other tasks that name the task ID. User corrections are not derivable (no link from transcript to task) and are not recorded. Old `Outcome:` note lines are still read and reported separately; none is required, and `defects=unknown` needs no `Wait:` line.
 
 ### 1.7 Propose follow-up tasks, do not hide or silently create them
 

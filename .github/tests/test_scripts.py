@@ -695,14 +695,21 @@ class RetroMetrics(SandboxRepo):
         out = run(["bash", "scripts/retro-metrics.sh", "2021-01-01"], self.repo, self.env).stdout
         self.assertIn("retro skill size: 160 bytes (growth since 2021-01-01: 60 bytes)", out)
 
-    def test_outcome_lines_are_counted_with_unknowns_and_meta_share(self):
-        self.task(1, updated="2026-10-23 12:00", extra="Outcome: corrections=2 rework=10min defects=1")
-        self.task(2, updated="2026-10-23 12:00", extra="Outcome: corrections=unknown rework=unknown defects=unknown")
-        self.task(3, updated="2026-10-23 12:00")
-        self.commit("TASK-1 done"); (self.repo / "h.txt").write_text("h"); self.commit("Handoff 2026-10-23: notes")
+    def test_rework_and_defects_are_derived_from_git_and_legacy_lines_still_read(self):  # TASK-514
+        env = dict(self.env)
+        def commit_at(msg, ts):
+            env["GIT_AUTHOR_DATE"] = env["GIT_COMMITTER_DATE"] = ts
+            run(["git", "add", "-A"], self.repo); return run(["git", "commit", "-qm", msg], self.repo, env)
+        self.task(1, updated="2026-10-23 12:00"); commit_at("TASK-1: done", "2026-10-23T12:00:00+0000")
+        (self.repo / "a.txt").write_text("a"); commit_at("TASK-1: rework a", "2026-10-23T12:30:00+0000")
+        (self.repo / "b.txt").write_text("b"); commit_at("TASK-1: rework b", "2026-10-23T13:00:00+0000")
+        self.task(2, updated="2026-10-23 14:00", extra="Outcome: corrections=2 rework=10min defects=1"); commit_at("TASK-2: done", "2026-10-23T14:00:00+0000")
+        (self.repo / "c.txt").write_text("c"); commit_at("TASK-3: fix bug of TASK-2", "2026-10-23T15:00:00+0000")
+        (self.repo / "d.txt").write_text("d"); commit_at("TASK-3: refactor, mentions TASK-2", "2026-10-23T15:10:00+0000")   # not a fix
         out = run(["bash", "scripts/retro-metrics.sh", "2000-01-01"], self.repo, self.env).stdout
-        self.assertIn("post-acceptance record: 2 of 3 accepted tasks have an Outcome line (1 unrecorded, 1 with unknown values); corrections 2, later defects 1", out)
-        self.assertRegex(out, r"meta share of commits: 1 of 2 \(50 %")
+        self.assertIn("post-acceptance record (derived from git): 2 rework commit(s), 60 min after Done, in 1 of 2 accepted tasks; later defects 1", out)
+        self.assertIn("legacy Outcome lines: 1 of 2 accepted tasks (0 with unknown values); corrections 2, defects 1", out)
+        self.assertRegex(out, r"meta share of commits")
 
     def test_repo_option_adds_second_repository(self):
         self.task(1); self.commit("TASK-1 done")
@@ -741,39 +748,20 @@ class RetroMetrics(SandboxRepo):
         self.assertEqual(r.returncode, 1)
         self.assertIn("duplicate task id: task-1", r.stdout)
 
-    def test_recent_done_task_without_outcome_line_is_reported(self):
-        import datetime as dt
-        now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M")
-        self.task(1, updated=now); self.task(2, updated=now, extra="Outcome: corrections=unknown rework=unknown defects=unknown\nWait: retros-since 2026-12-01 1 -- check")
-        self.task(3, updated="2020-01-01 10:00")
-        r = run(["bash", "scripts/check-backlog.sh"], self.repo, self.env)
-        self.assertEqual(r.returncode, 0)   # notice only
-        self.assertIn("notice: 1 Done task(s)", r.stdout); self.assertIn("TASK-1", r.stdout)
-        self.assertNotIn("TASK-2", r.stdout); self.assertNotIn("TASK-3", r.stdout)
-
-    def test_plan_check_and_unknown_defects_need_wait_line(self):  # TASK-444 AC#3, TASK-334 AC#3
+    def test_plan_check_needed_for_size_m_l_and_no_outcome_line_required(self):  # TASK-444 AC#3, TASK-514 AC#2
         d = self.repo / "backlog/tasks"
         def task(n, labels, extra, updated="2026-12-01 10:00"):
             (d / f"task-{n} - T{n}.md").write_text(f"---\nid: TASK-{n}\ntitle: T{n}\nstatus: Done\nupdated_date: '{updated}'\nlabels:\n  - {labels}\n---\n\n{extra}\n")
-        task(1, "size-M", "Outcome: corrections=0 rework=0min defects=0")                                   # no plan check: flagged
-        task(2, "size-M", "Plan check: adjacent states ok; defect class X; siblings searched\nOutcome: corrections=0 rework=0min defects=0")
-        task(3, "size-S", "Outcome: corrections=0 rework=0min defects=0")                                   # size-S exempt
-        task(4, "size-M", "Plan check: x\nOutcome: corrections=0 rework=0min defects=unknown")                # unknown, no wait: flagged
-        task(5, "size-S", "Outcome: corrections=0 rework=0min defects=unknown\nWait: retros-since 2026-12-01 1 -- check")
-        task(6, "size-L", "Outcome: corrections=0 rework=0min defects=0", updated="2026-11-29 10:00")      # before the cutoff: not reported
+        task(1, "size-M", "no plan check here")                                   # flagged
+        task(2, "size-M", "Plan check: adjacent states ok; defect class X; siblings searched")
+        task(3, "size-S", "no Outcome line, size-S exempt")
+        task(4, "size-S", "Outcome: corrections=0 rework=0min defects=unknown")   # legacy line, no Wait: needed any more
+        task(6, "size-L", "x", updated="2026-11-29 10:00")                         # before the cutoff: not reported
         r = run(["bash", "scripts/check-backlog.sh"], self.repo, self.env)
         self.assertEqual(r.returncode, 1)
         self.assertIn("TASK-1: size-M/L task Done without a 'Plan check:' line", r.stdout)
-        self.assertIn("TASK-4: Done with defects=unknown", r.stdout)
-        for n in (2, 3, 5, 6): self.assertNotIn(f"TASK-{n}:", r.stdout)
-
-    def test_outcome_since_file_hides_older_tasks(self):
-        import datetime as dt
-        now = dt.datetime.now(dt.timezone.utc); old = (now - dt.timedelta(days=2)).strftime("%Y-%m-%d %H:%M")
-        self.task(1, updated=old); self.task(2, updated=now.strftime("%Y-%m-%d %H:%M"))
-        (self.repo / "docs/agent").mkdir(parents=True, exist_ok=True); (self.repo / "docs/agent/outcome-since").write_text(now.strftime("%Y-%m-%d") + "\n")
-        out = run(["bash", "scripts/check-backlog.sh"], self.repo, self.env).stdout
-        self.assertIn("notice: 1 Done task(s)", out); self.assertIn("TASK-2", out); self.assertNotIn("TASK-1 ", out + " ")
+        self.assertNotIn("Outcome", r.stdout)
+        for n in (2, 3, 4, 6): self.assertNotIn(f"TASK-{n}:", r.stdout)
 
     def test_decision_record_needs_sections_and_valid_status(self):
         d = self.repo / "backlog/decisions"; d.mkdir(parents=True)
@@ -1507,17 +1495,14 @@ class PreCommit(SandboxRepo):
         (self.repo / "prod.env.example").write_text("K=\n")
         self.assertEqual(self.commit("example").returncode, 0)
 
-    def test_newly_done_task_needs_an_outcome_line(self):
+    def test_newly_done_task_needs_verify_evidence_not_an_outcome_line(self):
         run(["git", "config", "core.hooksPath", "scripts/githooks"], self.repo)
         self.assertEqual(self.commit("init").returncode, 0)
         d = self.repo / "backlog/tasks"; d.mkdir(parents=True, exist_ok=True)
         f = d / "task-1 - x.md"
         f.write_text("---\nid: TASK-1\nstatus: Done\n---\n\nbody\n")
-        r = self.commit("done without outcome")
-        self.assertNotEqual(r.returncode, 0); self.assertIn("Outcome", r.stderr)
-        f.write_text("---\nid: TASK-1\nstatus: Done\n---\n\nOutcome: corrections=pending rework=pending defects=pending\n")
-        r = self.commit("done with pending outcome")
-        self.assertNotEqual(r.returncode, 0); self.assertIn("pending", r.stderr)
+        r = self.commit("done without outcome")   # TASK-514: no Outcome line is required; only verify evidence is
+        self.assertNotIn("Outcome", r.stderr)
         f.write_text("---\nid: TASK-1\ntitle: PASS review\nstatus: Done\n---\n\nrun.sh outside PASS /tmp/log\n<!-- SECTION:NOTES:BEGIN -->\nAC#1: E1 no PASS recorded\nOutcome: unknown\n<!-- SECTION:NOTES:END -->\n")
         r = self.commit("done without verify evidence")  # TASK-312
         self.assertNotEqual(r.returncode, 0); self.assertIn("verify evidence", r.stderr)
@@ -2432,14 +2417,6 @@ class Backlog157(SandboxRepo):
         for py in (True, False):
             self.assertEqual(self.ds("2026-10-30 09:59", py), ["backlog/tasks/task-1 - T1.md", "backlog/tasks/task-2 - T2.md"], py)
             self.assertEqual(self.ds("2026-10-30 10:01", py), [], py)  # same day, later: the 'T' must not sort after the space
-
-    def test_outcome_notice_uses_normalised_iso_stamp(self):
-        import datetime as dt
-        now = dt.datetime.now(dt.timezone.utc)
-        self.task(1, updated=(now - dt.timedelta(days=7, minutes=5)).strftime("%Y-%m-%dT%H:%M:%SZ"))  # just outside the 7-day window
-        self.task(2, updated=(now - dt.timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ"))
-        out = run(["bash", "scripts/check-backlog.sh"], self.repo, self.env).stdout
-        self.assertIn("lack an Outcome line", out); self.assertIn("TASK-2", out); self.assertNotIn("TASK-1 ", out + " ")
 
     def test_cleanup_result_is_flagged(self):  # TASK-485
         self.task(5); (self.repo / "backlog/archive/tasks").mkdir(parents=True)

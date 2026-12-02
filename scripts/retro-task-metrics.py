@@ -2,7 +2,7 @@
 """TASK-481: all per-task numbers of scripts/retro-metrics.sh in ONE process (the shell loops spawned several processes per task).
 Usage: retro-task-metrics.py SINCE_UTC   (run from the repository root; reads backlog/tasks/*.md and calls scripts/done_since.py once)
 Prints 'key<TAB>value' lines; repeated keys are lines of one list (the shell prints them in its own wording, so the report text stays unchanged)."""
-import datetime, glob, os, re, sys
+import datetime, glob, os, re, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from done_since import done_since
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
@@ -65,7 +65,46 @@ for f in dp:
     if not c or not d:
         unk += 1
     corr += int(c or 0); dfx += int(d or 0)
-out("outcome", f"{rec}\t{unk}\t{corr}\t{dfx}")
+out("outcome", f"{rec}\t{unk}\t{corr}\t{dfx}")   # legacy hand-written lines, still read
+
+# TASK-514: derived post-acceptance record from git (nothing is typed by the agent).
+# rework  = commits after the task's Done commit whose subject starts with this task ID (count, minutes from the Done commit to the last one)
+# defects = commits after the Done commit whose subject names this task ID but starts with another task and says "fix"
+def derived():
+    log = subprocess.run(["git", "log", "--format=%ct%x09%s"], capture_output=True, text=True, errors="replace").stdout.splitlines()
+    commits = []   # (epoch, subject), newest first
+    for ln in log:
+        t, _, subj = ln.partition("\t")
+        if t.isdigit():
+            commits.append((int(t), subj))
+    tasks_rw = rw = mins = dfx = 0
+    for f in dp:
+        tid = first(texts[f], "id")
+        m = re.fullmatch(r"(?i)task-(\d+)", tid or "")
+        if not m:
+            continue
+        n = m.group(1)
+        named = re.compile(r"(?i)\btask-0*" + n + r"\b")
+        g = subprocess.run(["git", "log", "-1", "--format=%ct", "-G^status: [\"']?" + stem_status.ere(ST.done), "--", f],
+                           capture_output=True, text=True, errors="replace").stdout.strip()
+        if not g.isdigit():
+            continue   # no git history: zero
+        done_t = int(g)
+        last = 0
+        c_rw = 0
+        for t, subj in commits:
+            if t <= done_t or not named.search(subj):
+                continue
+            ids = re.findall(r"(?i)\btask-0*(\d+)\b", subj)
+            if ids and ids[0] == n:
+                c_rw += 1; last = max(last, t)
+            elif re.search(r"(?i)fix", subj):
+                dfx += 1
+        if c_rw:
+            tasks_rw += 1; rw += c_rw; mins += (last - done_t) // 60
+    return tasks_rw, rw, mins, dfx
+
+out("derived", "\t".join(str(v) for v in derived()))
 noev = [first(texts[f], "id") for f in dp if not re.search(r"PASS|^[ \t]*user-accepted:", texts[f], re.M)]
 out("noev", f"{len(noev)}\t" + "".join(" " + i for i in noev))
 out("waiting", "".join(" " + first(t, "id") for f, t in texts.items() if stem_status.line_re(ST.active).search(t) and re.search(r"^- \[ \] #", t, re.M)))
