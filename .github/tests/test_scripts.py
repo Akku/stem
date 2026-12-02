@@ -1301,6 +1301,44 @@ class TaskLinks(Sandbox):
         self.addCleanup(srv.server_close); self.addCleanup(srv.shutdown)
         return srv.server_address[1]
 
+    def hook_log(self, stdin, log, port=None):
+        env = {"CLAUDE_PROJECT_DIR": str(self.proj), "TMPDIR": str(self.tmp)}
+        if log: env["STEM_TASK_LINKS_LOG"] = str(log)
+        if port: env["STEM_BACKLOG_PORT"] = str(port)
+        return run([sys.executable, str(SCRIPTS / "task-links.py")], self.proj, env, stdin=stdin)
+
+    def test_diagnostic_log_lines_without_reply_text(self):
+        log = self.tmp / "tl.log"
+        port = self.serve("Demo")
+        for stdin in (json.dumps({"delta": "SECRETWORD TASK-7", "message_id": "a1", "final": True}),   # linked
+                      json.dumps({"delta": "SECRETWORD plain", "message_id": "a2"}),                     # skipped
+                      json.dumps({"delta": "SECRETWORD ./nothing.zz", "message_id": "a3"}),              # unchanged
+                      "", "not json"):                                                                   # no-input
+            self.assertEqual(self.hook_log(stdin, log, port).returncode, 0)
+        lines = log.read_text().splitlines()
+        self.assertEqual(len(lines), 5)
+        self.assertNotIn("SECRETWORD", log.read_text())
+        self.assertRegex(lines[0], r"^\d{4}-\d\d-\d\dT[\d:]+Z mid=a1 len=\d+ final=1 result=linked ms=\d+ browser=(yes|cached-yes)$")
+        self.assertIn("mid=a2", lines[1]); self.assertIn("result=skipped", lines[1]); self.assertIn("final=0", lines[1])
+        self.assertIn("result=unchanged", lines[2])
+        self.assertIn("result=no-input", lines[3]); self.assertIn("len=-1", lines[3])
+
+    def test_diagnostic_log_records_error_and_never_fails_the_hook(self):
+        log = self.tmp / "tl.log"
+        env = {"CLAUDE_PROJECT_DIR": str(self.proj), "TMPDIR": str(self.tmp), "STEM_TASK_LINKS_LOG": str(log)}
+        code = "import sys, runpy; sys.path.insert(0, %r); import hooklib; hooklib.read_input = lambda: {'delta': 'TASK-7', 'message_id': 'e1'}; m = runpy.run_path(%r, run_name='x'); m['transform'] = None; m['run'].__globals__['transform'] = lambda *a, **k: 1/0; m['main']()" % (str(SCRIPTS), str(SCRIPTS / "task-links.py"))
+        r = run([sys.executable, "-c", code], self.proj, env)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, ""))
+        self.assertIn("result=error:ZeroDivisionError", log.read_text())
+
+    def test_no_log_without_variable_and_unlogged_output_identical(self):
+        log = self.tmp / "tl.log"
+        a = self.hook_log(json.dumps({"delta": "TASK-7", "message_id": "x"}), None)
+        b = self.hook_log(json.dumps({"delta": "TASK-7", "message_id": "x"}), log)
+        self.assertEqual(a.stdout, b.stdout)
+        self.assertEqual(len(log.read_text().splitlines()), 1)
+        self.assertEqual([f.name for f in self.proj.iterdir() if f.suffix == ".log"], [])
+
     def test_file_links_without_browser(self):
         out = self.hook("See TASK-7, TASK-7.1 and DRAFT-2.")
         self.assertIn("[TASK-7](backlog/tasks/task-7%20-%20Seven.md)", out)
