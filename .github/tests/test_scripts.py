@@ -2276,7 +2276,7 @@ class HooksSync(Sandbox):
     """Hook manifest and generator: the shipped config files come from the manifest; the user's own entries survive."""
     def project(self):
         p = self.tmp / "proj"; shutil.copytree(SCRIPTS, p / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
-        for f in (".claude/settings.json", ".codex/hooks.json", "docs/agent/HOOKS.md"):
+        for f in (".claude/settings.json", ".codex/hooks.json", "docs/agent/HOOKS.md", "dgpt.md"):
             (p / f).parent.mkdir(parents=True, exist_ok=True); shutil.copy(ROOT / f, p / f)
         return p
 
@@ -2309,6 +2309,17 @@ class HooksSync(Sandbox):
         p = self.project(); before = {f: (p / f).stat().st_mtime_ns for f in (".claude/settings.json", ".codex/hooks.json")}
         self.sync(p)
         self.assertEqual(before, {f: (p / f).stat().st_mtime_ns for f in before})
+
+    def test_dgpt_md_is_generated_from_the_no_hook_lines(self):
+        p = self.project(); d = p / "dgpt.md"; d.write_text(d.read_text() + "- hand-edited line\n")
+        r = self.sync(p, "--check")
+        self.assertEqual(r.returncode, 1); self.assertIn("dgpt.md", r.stdout)
+        self.assertEqual(self.sync(p).returncode, 0)
+        text = d.read_text(); self.assertEqual(text, (ROOT / "dgpt.md").read_text()); self.assertNotIn("hand-edited", text)
+        m = json.loads((SCRIPTS / "hooks/manifest.json").read_text())
+        for g in m["guards"]:  # a guard with a DeutschlandGPT hook would need no line; none has one
+            if g.get("no_hook_line"): self.assertIn(g["no_hook_line"], text)
+        self.assertIn("`AGENTS.md`", text); self.assertLess(len(d.read_bytes()), 1536)
 
     def test_matrix_lists_every_guard_and_marks_missing_hooks(self):
         m = json.loads((SCRIPTS / "hooks/manifest.json").read_text()); doc = (ROOT / "docs/agent/HOOKS.md").read_text()

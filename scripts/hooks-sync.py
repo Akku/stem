@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Write each agent's hook config and docs/agent/HOOKS.md from scripts/hooks/manifest.json (the one source).
 
-  scripts/hooks-sync.py           write .claude/settings.json (hooks part), .codex/hooks.json, docs/agent/HOOKS.md
+  scripts/hooks-sync.py           write .claude/settings.json (hooks part), .codex/hooks.json, docs/agent/HOOKS.md and the
+                                  instruction file of each agent without hooks (dgpt.md: head, every guard's no_hook_line, tail)
   scripts/hooks-sync.py --check   change nothing; exit 1 and name the files that differ from the manifest
   --root DIR                      project folder (default: the folder above scripts/)
 
@@ -78,6 +79,13 @@ def matrix(manifest):
     return "\n".join(lines)
 
 
+def instructions(manifest, key):
+    """Instruction file for an agent without hooks: head, one line per guard it has no hook for, tail."""
+    spec = manifest["agents"][key]["instructions"]
+    lines = ["- " + g["no_hook_line"] for g in manifest["guards"] if g.get("no_hook_line") and not wirings(g, key)]
+    return "\n".join(spec["head"] + lines + spec["tail"]) + "\n"
+
+
 def main(argv):
     root = pathlib.Path(argv[argv.index("--root") + 1]) if "--root" in argv else pathlib.Path(__file__).resolve().parent.parent
     check = "--check" in argv
@@ -93,9 +101,12 @@ def main(argv):
         if not check:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(want, indent=2) + "\n")
-    doc, text = root / "docs/agent/HOOKS.md", matrix(manifest)
-    if not doc.exists() or doc.read_text() != text:
-        drift.append("docs/agent/HOOKS.md")
+    docs = [("docs/agent/HOOKS.md", matrix(manifest))]
+    docs += [(a["instructions"]["file"], instructions(manifest, k)) for k, a in manifest["agents"].items() if a.get("instructions")]
+    for rel, text in docs:
+        doc = root / rel
+        if doc.exists() and doc.read_text() == text: continue
+        drift.append(rel)
         if not check: doc.parent.mkdir(parents=True, exist_ok=True); doc.write_text(text)
     if check and drift:
         print("hooks-sync: differs from scripts/hooks/manifest.json: " + ", ".join(drift) + " (run python3 scripts/hooks-sync.py)")
