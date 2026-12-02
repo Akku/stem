@@ -73,6 +73,21 @@ else
   done_checks_shell
 fi
 if [ ${#noint[@]} -gt 0 ]; then echo "notice: ${#noint[@]} changed task(s) lack an 'Intent:' line of at least ${STEM_INTENT_MIN:-10} characters at the start of the description (R-LIFECYCLE 1.1; what the user wants to achieve and why): ${noint[*]:0:6}"; fi
+# TASK-526: a To Do task labeled 'waiting' needs a 'Wait:' line naming its outside event, or session start cannot surface it when the event happens. Notice only.
+nowait=()
+while IFS= read -r id; do [ -n "$id" ] && nowait+=("$id"); done < <(awk -v todo="$ST_TODO" '
+  FNR==1 { if (fm_done && st==todo && wl && !wt) print id; fm=0; fm_done=0; st=""; id=""; wl=0; wt=0; inl=0 }
+  /^---/ && !fm_done { if (fm) fm_done=1; else fm=1; next }
+  fm && !fm_done {
+    if ($0 ~ /^status:/) { st=$0; sub(/^status: */,"",st); gsub(/\r|^["\047]|["\047]$/,"",st) }
+    else if ($0 ~ /^id:/) { id=$0; sub(/^id: */,"",id) }
+    if ($0 ~ /^labels:/) { inl=1; if ($0 ~ /[[, ]waiting[],]/) wl=1; next }
+    if (inl && $0 ~ /^[[:space:]]*-[[:space:]]*waiting[[:space:]]*\r?$/) wl=1
+    else if ($0 !~ /^[[:space:]]+-/) inl=0
+    next }
+  /^Wait:/ { wt=1 }
+  END { if (fm_done && st==todo && wl && !wt) print id }' "${files[@]}" 2>/dev/null)
+if [ ${#nowait[@]} -gt 0 ]; then echo "notice: ${#nowait[@]} task(s) labeled 'waiting' lack a 'Wait:' line naming the outside event (session start cannot surface them): ${nowait[*]:0:6}"; fi
 # Decision records (R-DECISION): sections Context, Decision, Consequences and a valid status.
 for d in backlog/decisions/*.md; do
   [ -f "$d" ] || continue

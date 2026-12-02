@@ -789,6 +789,21 @@ class RetroMetrics(SandboxRepo):
         self.assertNotIn("TASK-1", r.stdout); self.assertNotIn("TASK-4", r.stdout)
         self.assertNotIn("Intent:' line", run(["bash", "scripts/check-backlog.sh"], self.repo, self.env).stdout)   # default run stays silent
 
+    def test_waiting_label_without_wait_line_notice(self):  # TASK-526
+        d = self.repo / "backlog/tasks"
+        def task(n, status, labels, extra=""):
+            (d / f"task-{n} - T{n}.md").write_text(f"---\nid: TASK-{n}\ntitle: T{n}\nstatus: {status}\nupdated_date: '2026-10-20 10:00'\n{labels}\n---\n\n{extra}\n")
+        task(1, "To Do", "labels:\n  - size-S\n  - waiting")                                  # flagged
+        task(2, "To Do", "labels:\n  - waiting", "Wait: next retro after 2026-12-10")           # has Wait:
+        task(3, "To Do", "labels: [waiting, size-M]")                                             # flagged (inline list)
+        task(4, "To Do", "labels:\n  - size-S", "- waiting for nothing")                          # not labeled
+        task(5, "In Progress", "labels:\n  - waiting")                                           # only To Do is checked
+        r = run(["bash", "scripts/check-backlog.sh"], self.repo, self.env)
+        self.assertEqual(r.returncode, 0)   # notice only
+        self.assertIn("notice: 2 task(s) labeled 'waiting' lack a 'Wait:' line", r.stdout)
+        self.assertIn("TASK-1", r.stdout); self.assertIn("TASK-3", r.stdout)
+        for n in (2, 4, 5): self.assertNotIn(f"TASK-{n}", r.stdout)
+
     def test_duplicate_ids_reported_by_backlog_check(self):
         self.task(1); (self.repo / "backlog/tasks/task-1 - copy.md").write_text((self.repo / "backlog/tasks/task-1 - T1.md").read_text())
         r = run(["bash", "scripts/check-backlog.sh"], self.repo, self.env)
