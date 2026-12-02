@@ -57,7 +57,7 @@
     {
       "id": "task-links",
       "script": "scripts/task-links.py",
-      "purpose": "TASK-n, DRAFT-n, doc-n and decision-n in the shown reply become clickable links to the Backlog.md browser (else to the file); display only. Verified in the terminal CLI (`claude -p`, TASK-493); in the Claude desktop app (Code tab) the hook runs (usage probe TASK-494, 2026-11-30) but the links are not shown, so the app ignores displayContent",
+      "purpose": "TASK-n, DRAFT-n, doc-n and decision-n in the shown reply become clickable links to the Backlog.md browser (else to the file); display only. Verified in the terminal CLI (`claude -p`, TASK-493); in the Claude desktop app (Code tab) the hook runs and the links appear (user, 2026-12-02; the 2026-11-30 probe TASK-494 saw the hook run but no links, and in one session links stayed away at times, cause open: use STEM_TASK_LINKS_LOG, TASK-524, to investigate)",
       "fallback": "not applicable: other agents have no display hook; the agent may still write links itself",
       "wiring": {
         "claude-code": {"event": "MessageDisplay"}
