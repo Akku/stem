@@ -77,7 +77,7 @@ def parse_session(path, cr):
             if mid not in usage: order.append(mid)
             usage[mid] = (str(m.get("model") or "unknown"), m.get("usage") or {})
             tools += sum(1 for b in (m.get("content") if isinstance(m.get("content"), list) else []) if isinstance(b, dict) and b.get("type") == "tool_use")
-        elif r.get("type") == "user" and not r.get("isMeta") and (isinstance(m.get("content"), str) or any(isinstance(b, dict) and b.get("type") == "text" for b in m.get("content") or [])):
+        elif task_derived.is_user_message(r):
             users += 1
     for mid in order:
         name, u = usage[mid]
@@ -136,7 +136,7 @@ def front(text):
             data[key] = (data[key] + " " + line.strip()).strip()
     return data, text[m.end():] if m else text
 
-def parse_task(path, cl=None):
+def parse_task(path, cl=None, sess=()):
     text = pathlib.Path(path).read_text(encoding="utf-8", errors="replace")
     f, body = front(text)
     labels = f.get("labels") if isinstance(f.get("labels"), list) else []
@@ -150,7 +150,7 @@ def parse_task(path, cl=None):
     status0 = f.get("status", "")
     if outcome is None and status0 == ST.done and cl is not None:   # TASK-518: git-derived rework/defects; the legacy Outcome line (above) wins when present
         d = task_derived.derive(path, f.get("id", ""), cl)
-        if d: outcome = {"corrections": None, "rework_min": d[1], "defects": d[2], "rework_commits": d[0], "derived": True}
+        if d: outcome = {"corrections": task_derived.corrections(path, f.get("id", ""), cl, sess), "rework_min": d[1], "defects": d[2], "rework_commits": d[0], "derived": True}
     acs = re.findall(r"^- \[([ x])\] #\d+", body.split("## Definition of Done")[0], re.M)
     created, updated = local_ts(f.get("created_date")), local_ts(f.get("updated_date"))
     status = f.get("status", "")
@@ -217,7 +217,8 @@ def collect(dirs, now, history=None, write=False):
         s["commits"] = sum(1 for t, _ in cs if a <= t <= b)
     paths = glob.glob("backlog/tasks/*.md") + glob.glob("backlog/completed/*.md") + glob.glob("backlog/archive/tasks/*.md")
     cl = task_derived.commit_list()
-    tasks = [t for t in (dict(parse_task(p, cl), archived="/archive/" in p) for p in sorted(paths)) if t["id"]]
+    sess = task_derived.scan_dirs(dirs)   # TASK-517: live transcripts only; history keeps no user message times
+    tasks = [t for t in (dict(parse_task(p, cl, sess), archived="/archive/" in p) for p in sorted(paths)) if t["id"]]
     return {"meta": {"generated": iso(now), "prices_date": cr.PRICES_DATE, "transcripts": len(files), "idle_gap_s": IDLE,
                      "history": (HISTORY if history == HISTORY else os.path.basename(history)) if history else None, "from_history": len(sessions) - len(live),
                      "note": "Numbers and IDs only; estimates, not invoices."},

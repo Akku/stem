@@ -2,8 +2,11 @@
 """TASK-514/518: post-acceptance record of ONE Done task, derived from git (nothing is typed by the agent). Shared by retro-task-metrics.py and metrics-explorer.py.
 rework  = commits after the task's Done commit whose subject starts with this task ID (count; minutes from the Done commit to the last one)
 defects = commits after the Done commit whose subject names this task ID but starts with another task and says "fix"
+corrections (TASK-517) = user messages in transcripts after the Done commit and before the next commit whose first task ID differs, counted only in
+  sessions linked to the task: a session is linked when a commit naming the task ID falls inside its window (first to last record) + 10 min.
+  None without any linked session (unknown, never 0). The link rule is documented once, in R-LIFECYCLE 1.6.
 Run from the repository root."""
-import os, re, subprocess, sys
+import glob, json, datetime, os, re, subprocess, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 import stem_status
 ST = stem_status.load()
@@ -20,6 +23,68 @@ def commit_list():
     return res
 
 
+def done_time(path):
+    """Epoch of the commit that set the task file's status to Done, or None."""
+    g = subprocess.run(["git", "log", "-1", "--follow", "--format=%ct", "-G^status: [\"']?" + stem_status.ere(ST.done), "--", path],
+                       capture_output=True, text=True, errors="replace").stdout.strip()
+    return int(g) if g.isdigit() else None
+
+
+def is_user_message(r):
+    """One transcript record that is a message the user typed (not meta, not a tool result). One predicate for parse_session and corrections."""
+    m = r.get("message") if isinstance(r.get("message"), dict) else {}
+    c = m.get("content")
+    return r.get("type") == "user" and not r.get("isMeta") and (isinstance(c, str) or any(isinstance(b, dict) and b.get("type") == "text" for b in c or []))
+
+
+def _epoch(s):
+    try:
+        return int(datetime.datetime.fromisoformat(str(s).replace("Z", "+00:00")).timestamp())
+    except ValueError:
+        return None
+
+
+def scan(path):
+    """(start, end, [user message epochs]) of one transcript's main thread, or None without timestamps."""
+    times, users = [], []
+    for line in open(path, encoding="utf-8", errors="replace"):
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(r, dict) or r.get("isSidechain"):
+            continue
+        t = _epoch(r.get("timestamp"))
+        if t is None:
+            continue
+        times.append(t)
+        if is_user_message(r):
+            users.append(t)
+    return (min(times), max(times), users) if times else None
+
+
+def scan_dirs(dirs):
+    """scan() of every transcript in the given folders."""
+    return [x for d in dirs for f in sorted(glob.glob(glob.escape(d) + "/*.jsonl")) if (x := scan(f))]
+
+
+def corrections(path, tid, commits, sessions):
+    """User messages after the task's Done commit, in sessions linked to the task, before the next commit of another task; None when unknown
+    (no numeric ID, no Done commit, no linked session)."""
+    m = re.fullmatch(r"(?i)task-(\d+)", tid or "")
+    done_t = done_time(path) if m else None
+    if done_t is None:
+        return None
+    n = m.group(1)
+    named = re.compile(r"(?i)\btask-0*" + n + r"\b")
+    own = [t for t, subj in commits if named.search(subj)]
+    linked = [s for s in sessions if any(s[0] <= t <= s[1] + 600 for t in own)]
+    if not linked:
+        return None
+    nxt = min((t for t, subj in commits if t > done_t and (ids := re.findall(r"(?i)\btask-0*(\d+)\b", subj)) and ids[0] != n), default=None)
+    return sum(1 for s in linked for u in s[2] if u > done_t and (nxt is None or u < nxt))
+
+
 def derive(path, tid, commits):
     """(rework_commits, rework_min, defects) for the task file `path`, or None without a numeric TASK-n ID or a Done commit in git history."""
     m = re.fullmatch(r"(?i)task-(\d+)", tid or "")
@@ -27,11 +92,9 @@ def derive(path, tid, commits):
         return None
     n = m.group(1)
     named = re.compile(r"(?i)\btask-0*" + n + r"\b")
-    g = subprocess.run(["git", "log", "-1", "--follow", "--format=%ct", "-G^status: [\"']?" + stem_status.ere(ST.done), "--", path],
-                       capture_output=True, text=True, errors="replace").stdout.strip()
-    if not g.isdigit():
+    done_t = done_time(path)
+    if done_t is None:
         return None
-    done_t = int(g)
     last = c_rw = dfx = 0
     for t, subj in commits:
         if t <= done_t or not named.search(subj):

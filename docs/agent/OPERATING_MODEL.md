@@ -128,7 +128,7 @@ An AC that can only be proven by later real use may carry a usage probe (`[probe
 
 Use the repository's existing completion mechanism to record what changed and the evidence that supports completion. Prefer concise, reproducible evidence over long descriptions of everything the agent did.
 
-Nothing is typed at close: `scripts/retro-metrics.sh` derives the post-acceptance record from git (TASK-514). Rework = commits after the task's Done commit whose subject starts with the task ID (count, minutes until the last one); defects = later fix commits of other tasks that name the task ID. User corrections are not derivable (no link from transcript to task) and are not recorded. Old `Outcome:` note lines are still read and reported separately; none is required, and `defects=unknown` needs no `Wait:` line.
+Nothing is typed at close: `scripts/retro-metrics.sh` derives the post-acceptance record from git (TASK-514). Rework = commits after the task's Done commit whose subject starts with the task ID (count, minutes until the last one); defects = later fix commits of other tasks that name the task ID. User corrections (TASK-517) are derived from transcripts: a session belongs to a task when a commit naming the task ID falls inside the session window (first to last record) plus 10 minutes; corrections = user messages in such sessions after the Done commit and before the next commit whose first task ID differs (unknown, not 0, when no session is linked; transcripts older than the cleanup are not available). Old `Outcome:` note lines are still read and reported separately; none is required, and `defects=unknown` needs no `Wait:` line.
 
 ### 1.7 Propose follow-up tasks, do not hide or silently create them
 

@@ -291,6 +291,26 @@ class MetricsExplorer(Sandbox):
         self.assertEqual(by["TASK-8"]["outcome"], {"corrections": None, "rework_min": 30, "defects": 1, "rework_commits": 1, "derived": True})
         self.assertEqual(by["TASK-7"]["outcome"], {"corrections": 1, "rework_min": 5, "defects": 0})
 
+    def test_corrections_are_user_messages_after_done_in_linked_sessions(self):
+        """TASK-517: linked by a commit inside the session window +10 min; counted until the next commit of another task."""
+        root, d = self.build()
+        (root / "backlog/tasks/task-8 - y.md").write_text("---\nid: TASK-8\ntitle: y\nstatus: Done\ncreated_date: '2026-10-20 08:00'\nupdated_date: '2026-10-20 12:00'\n---\n\n## Acceptance Criteria\n- [x] #1 a\n")
+        run(["git", "add", "-A"], root)
+        def commit(msg, when): run(["git", "commit", "-q", "--allow-empty", "-m", msg, "--date", when], root, {"GIT_COMMITTER_DATE": when})
+        commit("TASK-8: done", "2026-10-22T10:00:00Z")
+        commit("TASK-9: next task", "2026-10-22T10:30:00Z")
+        u = lambda t, txt="msg": {"type": "user", "timestamp": t, "message": {"content": txt}}
+        write_jsonl(d / "bbbbbb12-t.jsonl", [u("2026-10-22T09:50:00Z"), assistant("claude-sonnet-5-5", 10, ts="2026-10-22T09:51:00Z"),
+            u("2026-10-22T10:05:00Z", "no, fix it"),                                                    # correction
+            {"type": "user", "timestamp": "2026-10-22T10:06:00Z", "message": {"content": [{"type": "tool_result", "content": "x"}]}},   # not a user message
+            {"type": "user", "timestamp": "2026-10-22T10:07:00Z", "isMeta": True, "message": {"content": "meta"}},
+            u("2026-10-22T10:20:00Z", "one more"),                                                      # correction
+            u("2026-10-22T10:40:00Z", "other task"),                                                    # after the next commit of TASK-9
+            assistant("claude-sonnet-5-5", 10, ts="2026-10-22T10:45:00Z")])
+        data = json.loads(run([sys.executable, str(SCRIPTS / "metrics-explorer.py"), "--json", "--no-history", str(d)], root).stdout)
+        self.assertEqual({t["id"]: t["outcome"]["corrections"] for t in data["tasks"] if t["id"] == "TASK-8"}, {"TASK-8": 2})
+        self.assertEqual(next(t for t in data["tasks"] if t["id"] == "TASK-8")["outcome"]["rework_min"], 0)
+
     def test_html_is_offline_and_embeds_data_once(self):
         root, d = self.build()
         out = self.tmp / "x.html"
@@ -724,6 +744,19 @@ class RetroMetrics(SandboxRepo):
         self.assertIn("post-acceptance record (derived from git): 2 rework commit(s), 60 min after Done, in 1 of 2 accepted tasks; later defects 1", out)
         self.assertIn("legacy Outcome lines: 1 of 2 accepted tasks (0 with unknown values); corrections 2, defects 1", out)
         self.assertRegex(out, r"meta share of commits")
+
+    def test_corrections_line_comes_from_transcripts_and_unlinked_tasks_stay_unknown(self):  # TASK-517
+        env = dict(self.env); home = self.tmp / "home"; env["HOME"] = str(home)
+        def commit_at(msg, ts):
+            env["GIT_AUTHOR_DATE"] = env["GIT_COMMITTER_DATE"] = ts
+            run(["git", "add", "-A"], self.repo); return run(["git", "commit", "-qm", msg], self.repo, env)
+        self.task(1, updated="2026-10-23 12:00"); commit_at("TASK-1: done", "2026-10-23T12:00:00+0000")
+        self.task(2, updated="2026-10-23 14:00"); commit_at("TASK-2: done", "2026-10-23T14:00:00+0000")   # no session near it: unknown
+        d = home / ".claude/projects" / re.sub(r"[^A-Za-z0-9]", "-", os.path.realpath(self.repo)); d.mkdir(parents=True)
+        u = lambda t: {"type": "user", "timestamp": t, "message": {"content": "hm"}}
+        write_jsonl(d / "aaaaaaaa-s.jsonl", [u("2026-10-23T11:50:00Z"), u("2026-10-23T12:03:00Z"), u("2026-10-23T12:08:00Z"), u("2026-10-23T12:09:00Z")])
+        out = run(["bash", "scripts/retro-metrics.sh", "2000-01-01"], self.repo, env).stdout
+        self.assertIn("user corrections after Done (derived from transcripts, TASK-517): 3 in 1 accepted tasks with a linked session", out)
 
     def test_repo_option_adds_second_repository(self):
         self.task(1); self.commit("TASK-1 done")

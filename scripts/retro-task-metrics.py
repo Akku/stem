@@ -5,9 +5,10 @@ Prints 'key<TAB>value' lines; repeated keys are lines of one list (the shell pri
 import datetime, glob, os, re, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from done_since import done_since
-from task_derived import commit_list, derive   # TASK-518: per-task derivation shared with metrics-explorer.py
+from task_derived import commit_list, derive, corrections, scan_dirs   # TASK-518: per-task derivation shared with metrics-explorer.py
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 import stem_status
+import transcripts   # TASK-517
 ST = stem_status.load()   # TASK-484: status names
 
 since = sys.argv[1]
@@ -81,6 +82,14 @@ def derived():
     return tasks_rw, rw, mins, dfx
 
 out("derived", "\t".join(str(v) for v in derived()))
+
+
+def corrected():   # TASK-517: user messages after Done in linked sessions; tasks without a linked session are unknown and left out
+    commits, sess = commit_list(), scan_dirs(transcripts.project_dirs())
+    vals = [v for f in dp if (v := corrections(f, first(texts[f], "id"), commits, sess)) is not None]
+    return len(vals), sum(vals)
+
+out("corrections", "\t".join(str(v) for v in corrected()))
 noev = [first(texts[f], "id") for f in dp if not re.search(r"PASS|^[ \t]*user-accepted:", texts[f], re.M)]
 out("noev", f"{len(noev)}\t" + "".join(" " + i for i in noev))
 out("waiting", "".join(" " + first(t, "id") for f, t in texts.items() if stem_status.line_re(ST.active).search(t) and re.search(r"^- \[ \] #", t, re.M)))

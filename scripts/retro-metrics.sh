@@ -106,8 +106,8 @@ done
 fi
 echo "task intake in period: $created_p created, $done_p done"
 # Post-acceptance record (R-LIFECYCLE 1.6, TASK-514): derived from git, nothing is typed. rework = commits after the Done commit that start with the task ID (and minutes until the last one); defects = later fix commits of other tasks that name the task ID. Legacy "Outcome:" note lines are still read and reported separately.
-if [ "$m_ok" = 1 ]; then oc_rec=$m_outcome; oc_unk=$m_outcome_2; oc_corr=$m_outcome_3; oc_def=$m_outcome_4; dv_t=$m_derived; dv_rw=$m_derived_2; dv_min=$m_derived_3; dv_def=$m_derived_4; else
-dv_t=0; dv_rw=0; dv_min=0; dv_def=0
+if [ "$m_ok" = 1 ]; then oc_rec=$m_outcome; oc_unk=$m_outcome_2; oc_corr=$m_outcome_3; oc_def=$m_outcome_4; dv_t=$m_derived; dv_rw=$m_derived_2; dv_min=$m_derived_3; dv_def=$m_derived_4; cr_t=$m_corrections; cr_n=$m_corrections_2; else
+dv_t=0; dv_rw=0; dv_min=0; dv_def=0; cr_t=0; cr_n=0
 oc_rec=0; oc_unk=0; oc_corr=0; oc_def=0
 for f in "${files[@]}"; do
   [ -f "$f" ] || continue
@@ -122,6 +122,7 @@ done
 fi
 if [ "$m_ok" = 1 ]; then
 echo "post-acceptance record (derived from git): $dv_rw rework commit(s), $dv_min min after Done, in $dv_t of $done_p accepted tasks; later defects $dv_def (fix commits of other tasks naming a Done task)"
+echo "user corrections after Done (derived from transcripts, TASK-517): $cr_n in $cr_t accepted tasks with a linked session (tasks without one are unknown, not 0)"
 else
 echo "post-acceptance record (derived from git): not available without python3"
 fi
