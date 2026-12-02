@@ -73,6 +73,23 @@ if git diff --cached --name-only --diff-filter=A | grep -q -E '^scripts/[^/]+\.(
   fi
 fi
 
+# TASK-503: generated hook files must match their source. Checks the staged content (index), so an unstaged
+# regeneration does not count; skipped without tracked hooks-sync.py and HOOKS.md, or without python3.
+gen=(scripts/hooks/manifest.json scripts/hooks-sync.py .claude/settings.json .codex/hooks.json docs/agent/HOOKS.md dgpt.md)
+if ! git diff --cached --quiet -- "${gen[@]}" && git ls-files --error-unmatch scripts/hooks-sync.py docs/agent/HOOKS.md >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+  tmp=$(mktemp -d)
+  git ls-files -z -- scripts "${gen[@]}" | git checkout-index -z --stdin --prefix="$tmp/"
+  rc=0
+  out=$(python3 "$tmp/scripts/hooks-sync.py" --check 2>&1) || rc=$?
+  rm -rf "$tmp"
+  if [ "$rc" != 0 ]; then
+    echo "pre-commit: generated hook files do not match their source in the staged content:" >&2
+    echo "$out" | sed 's/^/  /' >&2
+    echo "Change scripts/hooks/manifest.json (not the generated file), run python3 scripts/hooks-sync.py and stage all changed files." >&2
+    exit 1
+  fi
+fi
+
 # Secret scan: .env files and added lines that look like credentials (high-confidence patterns only).
 # Prints file names, never the matched text. Override deliberately: git commit --no-verify
 pat='-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{20,}|(^|[^A-Za-z0-9])sk-(ant-)?[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|[rs]k_live_[A-Za-z0-9]{20,}'

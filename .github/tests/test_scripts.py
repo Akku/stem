@@ -1613,6 +1613,23 @@ class PreCommit(SandboxRepo):
         f.write_text("---\nid: TASK-1\nstatus: Done\n---\n\n<!-- SECTION:NOTES:BEGIN -->\nrun.sh t PASS /tmp/l\nOutcome: unknown\nReview waived: small\nReview (independent subagent): ok\n<!-- SECTION:NOTES:END -->\n")
         self.assertEqual(self.commit("new script with review").returncode, 0)
 
+    def test_generated_hook_files_must_match_their_source_in_the_index(self):  # TASK-503
+        for f in (".claude/settings.json", ".codex/hooks.json", "docs/agent/HOOKS.md", "dgpt.md"):
+            (self.repo / f).parent.mkdir(parents=True, exist_ok=True); shutil.copy(ROOT / f, self.repo / f)
+        run(["git", "config", "core.hooksPath", "scripts/githooks"], self.repo)
+        self.assertEqual(self.commit("init").returncode, 0)
+        doc = self.repo / "docs/agent/HOOKS.md"; doc.write_text(doc.read_text() + "hand edit\n")
+        r = self.commit("hand-edited generated file")
+        self.assertNotEqual(r.returncode, 0); self.assertIn("docs/agent/HOOKS.md", r.stderr)
+        run(["git", "reset", "-q"], self.repo); run(["git", "checkout", "-q", "--", "docs/agent/HOOKS.md"], self.repo)
+        m = self.repo / "scripts/hooks/manifest.json"; d = json.loads(m.read_text())
+        d["guards"][0]["script"] += ".renamed"; m.write_text(json.dumps(d, indent=2) + "\n")
+        self.assertEqual(run([sys.executable, "scripts/hooks-sync.py"], self.repo).returncode, 0)
+        run(["git", "add", "scripts/hooks/manifest.json"], self.repo)
+        r = run(["git", "commit", "-qm", "TASK-1: source only"], self.repo)
+        self.assertNotEqual(r.returncode, 0); self.assertIn("docs/agent/HOOKS.md", r.stderr)
+        self.assertEqual(self.commit("source and generated").returncode, 0)
+
     def test_api_key_pattern_needs_a_boundary(self):
         run(["git", "config", "core.hooksPath", "scripts/githooks"], self.repo)
         self.assertEqual(self.commit("init").returncode, 0)
