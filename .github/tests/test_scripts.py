@@ -277,6 +277,20 @@ class MetricsExplorer(Sandbox):
         self.assertEqual(data["retros"][0]["adopted"], 1)
         self.assertNotIn("SECRET-MESSAGE-TEXT", r.stdout)
 
+    def test_derived_rework_and_defects_per_done_task(self):
+        """TASK-518: no Outcome line -> rework/defects come from git; a legacy line still wins."""
+        root, d = self.build()
+        (root / "backlog/tasks/task-8 - y.md").write_text("---\nid: TASK-8\ntitle: y\nstatus: Done\ncreated_date: '2026-10-20 08:00'\nupdated_date: '2026-10-20 12:00'\n---\n\n## Acceptance Criteria\n- [x] #1 a\n")
+        run(["git", "add", "-A"], root)
+        def commit(msg, when): run(["git", "commit", "-q", "--allow-empty", "-m", msg, "--date", when], root, {"GIT_COMMITTER_DATE": when})
+        commit("TASK-8: done", "2026-10-21T10:00:00Z")
+        commit("TASK-8: rework", "2026-10-21T10:30:00Z")
+        commit("TASK-9: fix a bug from TASK-8", "2026-10-21T11:00:00Z")
+        data = json.loads(run([sys.executable, str(SCRIPTS / "metrics-explorer.py"), "--json", "--no-history", str(d)], root).stdout)
+        by = {t["id"]: t for t in data["tasks"]}
+        self.assertEqual(by["TASK-8"]["outcome"], {"corrections": None, "rework_min": 30, "defects": 1, "rework_commits": 1, "derived": True})
+        self.assertEqual(by["TASK-7"]["outcome"], {"corrections": 1, "rework_min": 5, "defects": 0})
+
     def test_html_is_offline_and_embeds_data_once(self):
         root, d = self.build()
         out = self.tmp / "x.html"

@@ -454,10 +454,10 @@ function rQuality(){
  // outcome
  const oc=done.filter(t=>t.outcome),sum=k=>{const v=oc.map(t=>t.outcome[k]).filter(ok);return v.length?v.reduce((a,b)=>a+b,0):null};
  const bad=oc.filter(t=>(t.outcome.corrections||0)+(t.outcome.rework_min||0)+(t.outcome.defects||0)>0).sort((a,b)=>(b.outcome.rework_min||0)-(a.outcome.rework_min||0)||(b.outcome.corrections||0)-(a.outcome.corrections||0));
- grid.append(panel('Outcome per task','From the "Outcome:" line written at close (corrections by the user, rework minutes, defects). Tasks without the line are not counted.',
-  el('div',{class:'facts'},el('div',null,el('span',{text:'Done tasks with Outcome'}),el('b',{text:oc.length+' of '+done.length})),el('div',null,el('span',{text:'Corrections'}),el('b',{text:int(sum('corrections'))})),el('div',null,el('span',{text:'Rework'}),el('b',{text:mins(sum('rework_min'))})),el('div',null,el('span',{text:'Defects'}),el('b',{text:int(sum('defects'))}))),
+ grid.append(panel('Outcome per task','Rework and defects derived from git after the Done commit (commits naming the task, later fix commits of other tasks); a legacy "Outcome:" line wins where present and also carries corrections. Tasks without either are not counted.',
+  el('div',{class:'facts'},el('div',null,el('span',{text:'Done tasks with a record'}),el('b',{text:oc.length+' of '+done.length})),el('div',null,el('span',{text:'Corrections'}),el('b',{text:int(sum('corrections'))})),el('div',null,el('span',{text:'Rework'}),el('b',{text:mins(sum('rework_min'))})),el('div',null,el('span',{text:'Defects'}),el('b',{text:int(sum('defects'))}))),
   bad.length?el('div',{class:'tw tall'},el('table',null,el('thead',null,el('tr',null,['Task','Title','Corrections','Rework','Defects'].map((h,i)=>el('th',{scope:'col',class:i>1?'n':null,text:h})))),el('tbody',null,bad.map(t=>el('tr',null,el('td',null,taskBtn(t.id)),el('td',{class:'t',text:t.title}),el('td',{class:'n',text:int(t.outcome.corrections)}),el('td',{class:'n',text:mins(t.outcome.rework_min)}),el('td',{class:'n',text:int(t.outcome.defects)}))))))
-  :el('p',{class:'empty',text:oc.length?'No task in this period reports corrections, rework or defects.':'No Outcome lines in this period.'})));
+  :el('p',{class:'empty',text:oc.length?'No task in this period reports corrections, rework or defects.':'No Done task with a record in this period.'})));
  // rework per model: only tasks whose linked sessions (all time, subagents included) used exactly one model
  const pmR={};let mixed=0,nos=0;
  for(const t of oc){const ss=tSess.get(t.id)||[];if(!ss.length){nos++;continue}const ms=new Set();for(const x of ss)for(const m of Object.keys(x.models))if(m!=='unknown')ms.add(m);
@@ -570,7 +570,7 @@ function openTask(t){
  for(const s of ss){const k=s.tasks.length,x=sCost(s);if(x==null)miss++;else c+=x/k;tu+=(s.turns||0)/k;ac+=(s.active_min||0)/k}
  const o=t.outcome;
  show(t.id+' · '+t.title,[kv([['Status',t.status+(t.archived?' (archived)':'')],['Size',t.size],['Milestone',t.milestone?t.milestone+' · '+(MS[t.milestone]||''):null],['Created',dt(t.created)],['Last update',dt(t.updated)],['Cycle time',hrs(t.cycle_h)],
-  ['ACs checked',t.ac_total?t.ac_done+' of '+t.ac_total:'no ACs'],['Evidence lines','E2: '+t.e2+', E1: '+t.e1],['Outcome',o?'corrections '+int(o.corrections)+', rework '+mins(o.rework_min)+', defects '+int(o.defects):'no Outcome line'],
+  ['ACs checked',t.ac_total?t.ac_done+' of '+t.ac_total:'no ACs'],['Evidence lines','E2: '+t.e2+', E1: '+t.e1],['Outcome',o?'corrections '+int(o.corrections)+', rework '+mins(o.rework_min)+', defects '+int(o.defects):'no record'],
   ['Learning notes',int(t.learnings)],['BLOCKED mentioned',t.blocked?'yes':'no'],
   ['Linked sessions',int(ss.length)+' (all time, '+(st.model?'model filter applied to cost':'all models')+')'],['Est. cost share',ss.length&&miss<ss.length?usd(c)+(miss?' ('+miss+' unpriced session(s) left out)':''):NA],['Turns share',ss.length?num(tu):NA],['Active time share',ss.length?mins(ac):NA]]),
   el('h3',{text:'Linked sessions'}),ss.length?el('div',{class:'tw'},el('table',null,el('thead',null,el('tr',null,['Session','Start (UTC)','Active','Est. cost','Tasks in session'].map((h,i)=>el('th',{scope:'col',class:i>1?'n':null,text:h})))),

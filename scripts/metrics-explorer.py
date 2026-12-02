@@ -15,6 +15,8 @@ cycle time = created to last update of a Done task; transcripts exist only for r
 import collections, datetime as dt, glob, importlib.util, json, os, pathlib, re, subprocess, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 import stem_status
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import task_derived   # TASK-518
 ST = stem_status.load()   # TASK-484: status names (To Do / In Progress / Done by default)
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -134,7 +136,7 @@ def front(text):
             data[key] = (data[key] + " " + line.strip()).strip()
     return data, text[m.end():] if m else text
 
-def parse_task(path):
+def parse_task(path, cl=None):
     text = pathlib.Path(path).read_text(encoding="utf-8", errors="replace")
     f, body = front(text)
     labels = f.get("labels") if isinstance(f.get("labels"), list) else []
@@ -145,6 +147,10 @@ def parse_task(path):
         g = lambda k: (re.search(r"\b%s=(\d+)" % k, oc[-1]) or [None, None])[1]
         outcome = {"corrections": int(g("corrections")) if g("corrections") else None, "rework_min": int(g("rework")) if g("rework") else None,
                    "defects": int(g("defects")) if g("defects") else None}
+    status0 = f.get("status", "")
+    if outcome is None and status0 == ST.done and cl is not None:   # TASK-518: git-derived rework/defects; the legacy Outcome line (above) wins when present
+        d = task_derived.derive(path, f.get("id", ""), cl)
+        if d: outcome = {"corrections": None, "rework_min": d[1], "defects": d[2], "rework_commits": d[0], "derived": True}
     acs = re.findall(r"^- \[([ x])\] #\d+", body.split("## Definition of Done")[0], re.M)
     created, updated = local_ts(f.get("created_date")), local_ts(f.get("updated_date"))
     status = f.get("status", "")
@@ -210,7 +216,8 @@ def collect(dirs, now, history=None, write=False):
         s["tasks"] = sorted({i for t, ids in cs if a <= t <= b for i in ids}, key=lambda x: int(x[5:]))
         s["commits"] = sum(1 for t, _ in cs if a <= t <= b)
     paths = glob.glob("backlog/tasks/*.md") + glob.glob("backlog/completed/*.md") + glob.glob("backlog/archive/tasks/*.md")
-    tasks = [t for t in (dict(parse_task(p), archived="/archive/" in p) for p in sorted(paths)) if t["id"]]
+    cl = task_derived.commit_list()
+    tasks = [t for t in (dict(parse_task(p, cl), archived="/archive/" in p) for p in sorted(paths)) if t["id"]]
     return {"meta": {"generated": iso(now), "prices_date": cr.PRICES_DATE, "transcripts": len(files), "idle_gap_s": IDLE,
                      "history": (HISTORY if history == HISTORY else os.path.basename(history)) if history else None, "from_history": len(sessions) - len(live),
                      "note": "Numbers and IDs only; estimates, not invoices."},
