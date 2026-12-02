@@ -31,7 +31,9 @@ def build(dest, tasks=450, seed=1):
         env = dict(os.environ, **GIT_ENV)
         if date:
             env["GIT_AUTHOR_DATE"] = env["GIT_COMMITTER_DATE"] = date
-        subprocess.run(["git", *a], cwd=dest, env=env, check=True, capture_output=True)
+        r = subprocess.run(["git", *a], cwd=dest, env=env, capture_output=True, text=True)
+        if r.returncode:  # TASK-527: show why git failed (exit 128 seen once under full-run load)
+            raise RuntimeError(f"git {' '.join(a)} exit {r.returncode}: {r.stderr.strip()}")
 
     git("init", "-q", "-b", "main")
     (dest / "docs/agent/retros/2026-11-20.md").write_text("retro\n")
