@@ -623,6 +623,21 @@ class RetroMetrics(SandboxRepo):
         for _ in range(2): run(["bash", "scripts/retro-metrics.sh", "--snapshot", "2000-01-01"], self.repo, self.env)
         self.assertEqual(len(list((self.repo / "docs/agent/baselines").glob("*.txt"))), 2)
 
+    def test_exit_zero_without_extra_script(self):  # TASK-513
+        self.task(1); self.commit("TASK-1 done")
+        self.assertFalse((self.repo / "scripts/local/retro-metrics-extra.sh").exists())
+        self.assertEqual(run(["bash", "scripts/retro-metrics.sh", "2000-01-01"], self.repo, self.env).returncode, 0)
+        (self.repo / "scripts/local").mkdir(exist_ok=True)
+        (self.repo / "scripts/local/retro-metrics-extra.sh").write_text("exit 3\n")
+        self.assertEqual(run(["bash", "scripts/retro-metrics.sh", "2000-01-01"], self.repo, self.env).returncode, 0)
+
+    def test_escaped_defects_one_per_fix_commit(self):  # TASK-513
+        for n in (1, 2, 3):
+            self.task(n); (self.repo / "shared.txt").write_text(f"v{n}\n"); self.commit(f"TASK-{n}: change")
+        (self.repo / "shared.txt").write_text("fixed\n"); self.commit("TASK-4: fix shared file")
+        out = run(["bash", "scripts/retro-metrics.sh", "2000-01-01"], self.repo, self.env).stdout
+        self.assertRegex(out, r"escaped defects[^\n]*: 1 \(3 tasks affected")
+
     def test_counts_tasks_and_untracked_commits(self):
         self.task(1); self.task(2, status="To Do"); self.commit("TASK-1 done")
         (self.repo / "x.txt").write_text("x"); self.commit("quick fix without id")
@@ -702,10 +717,10 @@ class RetroMetrics(SandboxRepo):
         (self.repo / "src.txt").write_text("b"); self.commit("TASK-1: fix own typo")  # same task: not escaped
         (self.repo / "other.txt").write_text("o"); self.commit("TASK-2: fix unrelated file")  # no shared file
         out = run(["bash", "scripts/retro-metrics.sh", "2000-01-01"], self.repo, self.env).stdout
-        self.assertIn("within 7 days by a fix commit of another task): 0", out)
+        self.assertIn("TASK-513): 0", out)
         (self.repo / "src.txt").write_text("c"); self.commit("TASK-2: fix broken feature")
         out = run(["bash", "scripts/retro-metrics.sh", "2000-01-01"], self.repo, self.env).stdout
-        self.assertIn("fix commit of another task): 1 (TASK-1 <- TASK-2)", out)
+        self.assertIn("TASK-513): 1 (1 tasks affected: TASK-1 <- TASK-2)", out)
 
     def test_intent_line_notice_for_changed_open_tasks_only(self):  # TASK-461
         self.task(1, status="To Do", extra="<!-- SECTION:DESCRIPTION:BEGIN -->\nIntent: help colleagues find answers fast\n<!-- SECTION:DESCRIPTION:END -->")

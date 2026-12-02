@@ -167,16 +167,16 @@ for blk in out.split("@@")[1:]:
     commits.append((int(ts), subj, {"TASK-" + i for i in ids}, set(files)))
 done = {m.group(1) for f in pathlib.Path("backlog/tasks").glob("*.md") for t in [f.read_text(errors="replace")]
         if re.search(r"^status: [\"']?" + re.escape(ST_DONE) + r"[\"']?[ \t]*$", t, re.M) for m in [re.search(r"^id: (TASK-[\d.]+)", t, re.M)] if m}
-pairs = {}
+pairs = {}; fixes = set()
 for i, (t1, s1, ids1, f1) in enumerate(commits):
     if re.search(r"(?i)fix", s1) or not f1: continue
     for t2, s2, ids2, f2 in commits[i + 1:]:
         if t2 - t1 > 7 * 86400: break
         if not re.search(r"(?i)fix", s2) or not ids2 or (ids2 & ids1) or not (f1 & f2): continue
         for a in ids1 & done:
-            pairs.setdefault(a, set()).update(ids2)
+            pairs.setdefault(a, set()).update(ids2); fixes.add((t2, s2))
 detail = ", ".join(f"{a} <- {'/'.join(sorted(b))}" for a, b in sorted(pairs.items()))
-print(f"escaped defects (Done tasks touched again within 7 days by a fix commit of another task): {len(pairs)}" + (f" ({detail})" if pairs else ""))
+print(f"escaped defects (fix commits within 7 days touching files of Done tasks of another task; one per fix commit, TASK-513): {len(fixes)}" + (f" ({len(pairs)} tasks affected: {detail})" if pairs else ""))
 PY
 fi
 if [ -f scripts/context-report.py ] && [ -n "$py" ]; then
@@ -192,4 +192,5 @@ if [ -f scripts/context-report.py ] && [ -n "$py" ]; then
   esac
 fi
 # TASK-484 extension point: project-owned scripts/local/retro-metrics-extra.sh appends its own numbers (args: the since value); never edit this file for that
-[ -f scripts/local/retro-metrics-extra.sh ] && { echo; bash scripts/local/retro-metrics-extra.sh "$since" 2>/dev/null; }
+if [ -f scripts/local/retro-metrics-extra.sh ]; then echo; bash scripts/local/retro-metrics-extra.sh "$since" 2>/dev/null || true; fi
+exit 0  # TASK-513: a missing or failing extension must not make retro-run.py mark the metrics step blocked
