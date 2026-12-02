@@ -583,6 +583,8 @@ task-local Learning:
 ```
 
 Do not duplicate every task-local learning into `NEXT_RETRO.md`. Promote only items likely to matter beyond the originating task.
+
+**New checks expire** (TASK-505): every new check, hook, blocker or required note line names a catch metric (what it must find) and an expiry (a date or a number of tasks). The retro counts catches against cost; a check with no catch by its expiry is removed or reduced to a notice. Prefer data derived from git or the backlog over a line the agent must write by hand. First application: the `Plan check:` line (R-LIFECYCLE) expires at the first retro after 10 further size-M/L tasks are Done; keep only if size-M/L tasks with the line show fewer defects than without.
 <!-- RULE:R-LEARNING:END -->
 
 <!-- RULE:R-RETRO:START -->
