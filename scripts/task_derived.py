@@ -27,7 +27,7 @@ def derive(path, tid, commits):
         return None
     n = m.group(1)
     named = re.compile(r"(?i)\btask-0*" + n + r"\b")
-    g = subprocess.run(["git", "log", "-1", "--format=%ct", "-G^status: [\"']?" + stem_status.ere(ST.done), "--", path],
+    g = subprocess.run(["git", "log", "-1", "--follow", "--format=%ct", "-G^status: [\"']?" + stem_status.ere(ST.done), "--", path],
                        capture_output=True, text=True, errors="replace").stdout.strip()
     if not g.isdigit():
         return None
