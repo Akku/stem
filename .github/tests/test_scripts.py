@@ -1096,8 +1096,60 @@ class SessionStart(SandboxRepo):
     def test_summary_sections_without_backlog_cli_state(self):
         (self.repo / "STEM_VERSION").write_text("version: 1.0.0\n"); self.commit("init")
         out = self.start()
-        for s in ("## git", "branch: main", "stem version: 1.0.0", "WARNING: pre-commit guard inactive", "## handoff", "no HANDOFF.md"):
+        for s in ("## git", "branch: main", "stem version: 1.0.0", "WARNING: pre-commit guard inactive", "## handoff: none"):
             self.assertIn(s, out)
+
+    def stub_ready(self):  # backlog stub with one ready task, so the ready list has something to show
+        pin = (self.nogh / "backlog").read_text().split("echo ")[1].split()[0]
+        (self.nogh / "backlog").write_text(f'#!/bin/sh\n[ "$1" = --version ] && echo {pin}\ncase "$*" in *--ready*) echo "  TASK-9 - Ready one";; esac\nexit 0\n')
+
+    def draft(self, n, desc="Some idea"):
+        (self.repo / "backlog/drafts").mkdir(exist_ok=True)
+        (self.repo / f"backlog/drafts/draft-{n} - D{n}.md").write_text(f"---\nid: DRAFT-{n}\ntitle: D{n}\n---\n\n<!-- SECTION:DESCRIPTION:BEGIN -->\n{desc}\n<!-- SECTION:DESCRIPTION:END -->\n")
+
+    def test_ready_list_shrinks_to_its_count_during_an_active_handoff(self):  # TASK-468
+        self.stub_ready(); self.commit("init")
+        out = self.start()
+        self.assertIn("top 3", out); self.assertIn("TASK-9 - Ready one", out); self.assertIn("## handoff: none", out)
+        (self.repo / "docs/agent").mkdir(parents=True, exist_ok=True); (self.repo / "docs/agent/HANDOFF.md").write_text("next: TASK-9\n"); self.commit("Handoff")
+        out = self.start()
+        self.assertIn("ready (unblocked, to do): 1 total (list:", out); self.assertNotIn("TASK-9 - Ready one", out)
+        (self.repo / "x").write_text("x"); self.commit("later")  # consumed: the top 3 return
+        out = self.start()
+        self.assertIn("HANDOFF.md is consumed (1 commits", out); self.assertIn("TASK-9 - Ready one", out)
+
+    def test_other_drafts_once_a_day_question_drafts_always(self):  # TASK-468
+        self.draft(1, "Question to the user: a or b?"); self.draft(2)
+        env = {"STEM_DUE_FULL": ""}
+        first = self.start(env)
+        self.assertIn("DRAFT-1: D1", first); self.assertIn("DRAFT-2: D2", first)
+        self.assertIn("name every draft listed above by its ID", first); self.assertNotIn("clickable", first)
+        second = self.start(env)
+        self.assertIn("DRAFT-1: D1", second); self.assertNotIn("DRAFT-2: D2", second)
+        self.assertIn("1 open draft(s) in backlog/drafts", second)
+        self.draft(3)  # a changed list is shown in full again
+        self.assertIn("DRAFT-3: D3", self.start(env))
+
+    def test_repeated_warnings_join_the_due_line_but_a_fired_probe_stays(self):  # TASK-468
+        for fired, repeats_in_full in (("0 fired (docs)", False), ("1 fired (P1): close the AC", True)):
+            (self.repo / "scripts/probe.py").write_text(f'print("probes: 1 open, {fired}")\n')
+            env = {"STEM_DUE_FULL": ""}
+            self.start(env); second = self.start(env)
+            self.assertEqual(f"\nprobes: 1 open, {fired}" in second, repeats_in_full, second)
+
+    def test_backlog_check_is_silent_when_clean(self):  # TASK-468
+        self.assertNotIn("## backlog check", self.start())
+        (self.repo / "scripts/check-backlog.sh").write_text("#!/bin/sh\necho 'duplicate task id: TASK-1'\nexit 1\n")
+        self.assertIn("## backlog check\nduplicate task id: TASK-1", self.start())
+
+    def test_tron_session_gets_only_what_it_needs(self):  # TASK-468
+        self.stub_ready(); self.draft(1, "Question to the user: a or b?"); self.draft(2)
+        for n in (1, 2, 3): self.task(n)
+        env = {"STEM_DUE_FULL": "", "RETRO_DUE_AFTER": "3", "STEM_TRON": "1"}
+        out = self.start(env)
+        for s in ("DRAFT-", "RETRO DUE", "due (offered", "ready (unblocked", "TASK-9"): self.assertNotIn(s, out)
+        for s in ("## git", "in progress:", "WARNING: pre-commit guard inactive", "## handoff", "TRON MODE"): self.assertIn(s, out)
+        self.assertIn("RETRO DUE: 3 tasks done", self.start({**env, "STEM_TRON": ""}))  # the user's daily full text was not used up
 
     def test_port_check_offer(self):
         ref = "version: 1.0.0\nreference-os: Darwin\nreference-agent: claude-code\nreference-model: M\n"
@@ -1140,7 +1192,7 @@ class SessionStart(SandboxRepo):
 
     def test_handoff_is_consumed_by_any_later_commit_and_missing_file_is_clean(self):
         env = {"STEM_OFFLINE": "1"}
-        self.assertIn("clean boundary", self.start(env))
+        self.assertIn("## handoff: none", self.start(env))
         (self.repo / "docs/agent").mkdir(parents=True); (self.repo / "docs/agent/HANDOFF.md").write_text("State: main\nRetro DUE\n"); self.commit("handoff")
         out = self.start(env)
         self.assertIn("Retro DUE", out); self.assertNotIn("consumed", out)  # fresh: shown in full
@@ -1169,12 +1221,12 @@ class SessionStart(SandboxRepo):
         self.assertIn("## open questions", out); self.assertIn("DRAFT-1: Decide: X -> backlog/drafts/draft-1 - q.md", out)
         oq, od = out.split("## open questions")[1].split("## open drafts")
         self.assertNotIn("DRAFT-2", oq); self.assertIn("DRAFT-2: Idea -> backlog/drafts/draft-2 - idea.md", od)
-        self.assertIn("clickable markdown link", out)
+        self.assertIn("name every draft listed above by its ID", out)
         q.unlink()
         out = self.start(env)
         self.assertNotIn("open questions", out); self.assertIn("## open drafts", out)
         (d / "draft-2 - idea.md").unlink()
-        self.assertNotIn("open drafts", self.start(env)); self.assertNotIn("clickable", self.start(env))
+        self.assertNotIn("open drafts", self.start(env)); self.assertNotIn("name every draft", self.start(env))
 
     def test_handoff_brief_has_no_detach_sentence(self):
         text = (ROOT / "docs/agent/OPERATING_MODEL.md").read_text(encoding="utf-8")
@@ -2249,7 +2301,7 @@ class ModelClass(SandboxRepo):
 
     def test_sed_hint_only_on_macos(self):
         import platform
-        self.assertEqual("macOS: write `sed -i '' -e" in self.start({}), platform.system() == "Darwin")
+        self.assertEqual("macOS: in-place sed is `sed -i '' -e" in self.start({}), platform.system() == "Darwin")
 
     def test_model_line_only_when_the_agent_names_the_model(self):
         self.assertIn("MODEL IN USE: some-mid-model (from the agent", self.start({"model": "some-mid-model", "session_id": "m"}))
@@ -2596,7 +2648,7 @@ class DoneSinceBatch(SandboxRepo):
         scale_fixture.build(fx, 450)
         t = time.time(); r = run(["bash", "scripts/session-start.sh"], fx, self.env); took = time.time() - t
         self.assertLess(took, 10, f"session-start took {took:.1f}s on 450 tasks (budget 10 s, TASK-481)")
-        self.assertIn("## backlog check", r.stdout)
+        self.assertIn("Rules: see AGENTS.md", r.stdout)  # ran to the end
 
 
 def load_script(name):

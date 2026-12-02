@@ -7,10 +7,22 @@ mc=$(python3 "$(dirname "$0")/hooklib.py" class --root "$PWD" 2>/dev/null)
 # offer-type notices (TASK-309): full text on the first session of a day, afterwards one "due:" line (STEM_DUE_FULL=1 always shows the full text)
 today=$(date +%F); dstate="${TMPDIR:-/tmp}/agent-logs/due-$(printf %s "$PWD" | cksum | cut -d' ' -f1)"; mkdir -p "$(dirname "$dstate")" 2>/dev/null; dues=""
 [ -f "$dstate" ] && { grep "^$today " "$dstate" >"$dstate.n" 2>/dev/null; mv -f "$dstate.n" "$dstate" 2>/dev/null; }
+tron=""; [ "${STEM_TRON:-}" = 1 ] && tron=1  # unattended (TASK-468): no offers, drafts, milestones or ready list
+due_seen() { [ -z "${STEM_DUE_FULL:-}" ] && grep -qx "$today $1" "$dstate" 2>/dev/null; }
 due_notice() {  # key, short form, full text
-  if [ -z "${STEM_DUE_FULL:-}" ] && grep -qx "$today $1" "$dstate" 2>/dev/null; then dues="${dues:+$dues; }$2"
+  [ -n "$tron" ] && return 0  # nobody to offer to; the daily state stays untouched for the user's next session
+  if due_seen "$1"; then dues="${dues:+$dues; }$2"
   else printf '%s\n' "$3"; echo "$today $1" >>"$dstate" 2>/dev/null; fi
 }
+sum_of() { printf %s "$1" | cksum | cut -d' ' -f1; }  # repeat key: changed content is shown in full again
+# handoff state, read early: while a handoff is active the next step is known and the ready list shrinks to its count
+hn=0; ha=""
+if [ -f docs/agent/HANDOFF.md ]; then
+  # consumed: a handoff is written for exactly the next session; any commit after the one that last touched it means that session ran
+  hc=$(git log -1 --format=%H -- docs/agent/HANDOFF.md 2>/dev/null)
+  [ -n "$hc" ] && hn=$(git rev-list --count "$hc..HEAD" 2>/dev/null || echo 0)
+  [ "$hn" -lt "${HANDOFF_STALE_COMMITS:-1}" ] && ha=1
+fi
 echo "## git"
 if git rev-parse --git-dir >/dev/null 2>&1; then
   echo "branch: $(git branch --show-current)"
@@ -37,7 +49,7 @@ if [ -f STEM_VERSION ]; then
     # distance in minor versions (patch releases do not count; another major always warns)
     lmaj=${lv%%.*}; rmaj=${rv%%.*}; lmin=$(echo "$lv" | cut -d. -f2); rmin=$(echo "$rv" | cut -d. -f2)
     if [ "$lmaj" != "$rmaj" ]; then lag=99; else lag=$((${rmin:-0} - ${lmin:-0})); fi
-    [ "$lag" -gt 2 ] && echo "WARNING: this project is far behind STEM ($lv vs $rv, $([ "$lag" = 99 ] && echo 'another major version' || echo "$lag minor versions")): updates get harder with every release; recommend the stem-update skill soon"
+    [ "$lag" -gt 2 ] && due_notice "behind-$rv" "far behind STEM" "WARNING: this project is far behind STEM ($lv vs $rv, $([ "$lag" = 99 ] && echo 'another major version' || echo "$lag minor versions")): updates get harder with every release; recommend the stem-update skill soon"
   fi
 else
   echo "no STEM_VERSION file"
@@ -56,12 +68,12 @@ elif grep -q '^\*\*Setup status:\*\* DONE' AGENTS.md 2>/dev/null && [ -f STEM_VE
     due_notice port "PORT CHECK AVAILABLE" "PORT CHECK AVAILABLE: this environment (os $cos, agent $cag) differs from the reference ($ros, $rag, $(sed -n 's/^reference-model: *//p' STEM_VERSION | head -1)); offer the port-check skill once, do not start unasked"
   fi
 fi
-if [ -z "${STEM_OFFLINE:-}" ] && [ -f .github/stem-check.py ] && command -v gh >/dev/null 2>&1; then
+if [ -z "$tron${STEM_OFFLINE:-}" ] && [ -f .github/stem-check.py ] && command -v gh >/dev/null 2>&1; then
   # STEM maintainer only (this file is removed from projects): incoming learnings
   prs=$(gh pr list --state open --limit 5 --json number,title,headRefName -q '.[]|"#\(.number) \(.headRefName): \(.title)"' 2>/dev/null)
   [ -n "$prs" ] && { echo "STEM MAINTAINER: open pull requests (review, merge or close):"; echo "$prs"; }
-  lb=$(git ls-remote --heads origin 'learning/*' 2>/dev/null | sed 's#.*refs/heads/##' | head -5)
-  [ -n "$lb" ] && { echo "learning branches on origin:"; echo "$lb"; }
+  lb=$(git ls-remote --heads origin 'learning/*' 2>/dev/null | sed 's#.*refs/heads/##' | head -5 | tr '\n' ' ')
+  [ -n "$lb" ] && echo "learning branches on origin: ${lb% }"
   # TASK-386: red main CI must not stay unnoticed; silent when green, offline or gh fails
   rd=$(gh run list --branch main --limit 30 --json conclusion,createdAt 2>/dev/null | python3 -c '
 import json, sys
@@ -74,7 +86,7 @@ if runs and runs[0]["conclusion"] == "failure":
   [ -n "$rd" ] && echo "product CI red since $rd (latest main run failed): look at it before new work"
 fi
 # switched off for start context (TASK-166/168, start-context.py): the agent must know what exists so it can suggest switching it on again
-so=$(python3 - 2>/dev/null <<'PY'
+so=$([ -z "$tron" ] && python3 - 2>/dev/null <<'PY'
 import json
 mcp, sk = [], []
 for p in (".claude/settings.json", ".claude/settings.local.json"):
@@ -85,19 +97,26 @@ for p in (".claude/settings.json", ".claude/settings.local.json"):
 if mcp or sk: print("switched off to save start context: MCP " + (", ".join(m for m in mcp if m) or "-") + " | skills " + (", ".join(sk) or "-"))
 PY
 )
-[ -n "$so" ] && { echo; echo "$so"; echo "(if a task could use one of them, suggest switching it on: scripts/start-context.py undo-mcp|skills-on NAME; takes effect next session)"; }
-nl=$(python3 "$(dirname "$0")/start-context.py" new --line 2>/dev/null); [ -n "$nl" ] && { echo; echo "$nl"; }  # TASK-175: new skills/MCP above 250 B
+[ -n "$so" ] && { echo; echo "$so (if a task needs one, suggest: scripts/start-context.py undo-mcp|skills-on NAME; next session)"; }
+nl=$([ -z "$tron" ] && python3 "$(dirname "$0")/start-context.py" new --line 2>/dev/null); [ -n "$nl" ] && { echo; echo "$nl"; }  # TASK-175: new skills/MCP above 250 B
 echo; echo "## backlog"
 . "$(dirname "$0")/lib/status.sh"   # TASK-484: status names from backlog/config.yml or scripts/local/status.conf
 # pinned tool versions (TASK-487): a mismatch line carries the switch command; switch only after the user's yes
 [ -f "$(dirname "$0")/dependency-check.sh" ] && bash "$(dirname "$0")/dependency-check.sh" 2>/dev/null
 if command -v backlog >/dev/null 2>&1 && { [ -d backlog ] || [ -d .backlog ]; }; then
-  echo "milestones:"; backlog milestone list --plain 2>/dev/null | sed -n '/^Active/,/^Completed/p' | grep -v '^Completed' | head -8
+  [ -z "$tron" ] && backlog milestone list --plain 2>/dev/null | sed -n '/^Active/,/^Completed/p' | grep -v '^Completed' | head -8
   # --sort priority: backlog.md 1.57 sorts by ordinal first by default (TASK-488); the status suffix it adds is dropped
   echo "in progress:"; backlog task list -s "$ST_ACTIVE" --sort priority --plain 2>/dev/null | grep -E '^ *\[?.*TASK-[0-9]+ ' | sed -E "s/ \(($(_st_re "$ST_ACTIVE"))\)( \(ac: [0-9]+\/[0-9]+\))?\$/\2/" | head -15
   # counts plus top 3 keep the start context small (TASK-164); the full list: backlog task list -s "To Do" --ready --sort priority --plain
-  rd=$(backlog task list -s "$ST_TODO" --ready --sort priority --plain 2>/dev/null | grep -E '^ *\[?.*TASK-[0-9]+ ' | sed -E "s/ \(($(_st_re "$ST_TODO"))\)( \(ac: [0-9]+\/[0-9]+\))?\$/\2/")
-  echo "ready (unblocked, to do): $(printf '%s\n' "$rd" | grep -c TASK-) total, top 3 (full list: backlog task list -s \"$ST_TODO\" --ready --sort priority --plain):"; printf '%s\n' "$rd" | head -3
+  # during an active handoff the count is enough (TASK-468)
+  if [ -z "$tron" ]; then
+    rd=$(backlog task list -s "$ST_TODO" --ready --sort priority --plain 2>/dev/null | grep -E '^ *\[?.*TASK-[0-9]+ ' | sed -E "s/ \(($(_st_re "$ST_TODO"))\)( \(ac: [0-9]+\/[0-9]+\))?\$/\2/")
+    if [ -n "$ha" ]; then
+      echo "ready (unblocked, to do): $(printf '%s\n' "$rd" | grep -c TASK-) total (list: backlog task list -s \"$ST_TODO\" --ready --sort priority --plain):"
+    else
+      echo "ready (unblocked, to do): $(printf '%s\n' "$rd" | grep -c TASK-) total, top 3 (full list: backlog task list -s \"$ST_TODO\" --ready --sort priority --plain):"; printf '%s\n' "$rd" | head -3
+    fi
+  fi
 else
   echo "backlog not initialised (follow SETUP.md)"
 fi
@@ -113,7 +132,7 @@ if [ -d backlog/tasks ]; then
     done_since "$f" "$since" && n=$((n+1))
   done
   if [ -n "$lr" ] && grep -q '^## First retro' docs/agent/NEXT_RETRO.md 2>/dev/null; then
-    echo "RETRO OPEN ITEMS: retro notes exist but the 'First retro' section of docs/agent/NEXT_RETRO.md is still there; process it at the next retro (do not start unasked)"
+    due_notice retro-open "RETRO OPEN ITEMS" "RETRO OPEN ITEMS: retro notes exist but the 'First retro' section of docs/agent/NEXT_RETRO.md is still there; process it at the next retro (do not start unasked)"
   fi
   # threshold: 8 + 1 per 50 Done tasks in total (a mature backlog needs fewer retros), doubled when the newest retro run recorded 0 adopted changes and 0 open signals (R-RETRO)
   thr="${RETRO_DUE_AFTER:-}"
@@ -128,26 +147,37 @@ fi
 # waiting tasks whose outside event happened (fixed condition kinds only, see the script)
 [ -d backlog/tasks ] && [ -f scripts/wait-check.py ] && python3 scripts/wait-check.py 2>/dev/null
 # usage probes (docs/agent/PROBES.md): open and fired ones
-[ -d backlog/tasks ] && [ -f scripts/probe.py ] && python3 scripts/probe.py report 2>/dev/null
-echo; echo "## backlog check"; scripts/check-backlog.sh 2>/dev/null | head -10; [ "${PIPESTATUS[0]:-0}" -eq 0 ] && echo "ok"
-# open drafts, each with its .md path: question drafts (description starts with "Question to the user", see the handoff skill) first, then all others
+pr=""; [ -z "$tron" ] && [ -d backlog/tasks ] && [ -f scripts/probe.py ] && pr=$(python3 scripts/probe.py report 2>/dev/null)
+case $pr in
+  "") ;;
+  *", 0 fired"*) due_notice "probes-$(sum_of "$pr")" "${pr%% (*}" "$pr" ;;
+  *) echo "$pr" ;;  # a fired probe waits for action: always in full
+esac
+# silent when clean (TASK-468)
+bc=$(scripts/check-backlog.sh 2>/dev/null); brc=$?
+[ "$brc" -ne 0 ] && [ -z "$bc" ] && bc="check-backlog.sh failed (exit $brc) without output"
+[ -n "$bc" ] && { echo; echo "## backlog check"; printf '%s\n' "$bc" | head -10; }
+# open drafts, each with its .md path: question drafts (description starts with "Question to the user", see the handoff skill) first and always in full,
+# all others in full on the first session of a day, afterwards counted in the due line (TASK-468); Tron shows none
 oq=""; od=""
 for f in backlog/drafts/*.md; do
-  [ -f "$f" ] || continue
+  [ -z "$tron" ] && [ -f "$f" ] || continue
   line="$(sed -n 's/^id: //p' "$f" | head -1): $(awk '/^title:/{t=substr($0,8); if(t ~ /^[>|]-?$/){getline; t=$0; while((getline n)>0 && n ~ /^  /) t=t" "n} gsub(/^ +| +$|\047/,"",t); gsub(/  +/," ",t); print t; exit}' "$f") -> $f"$'\n'
   if awk '/DESCRIPTION:BEGIN/{getline; ok=($0 ~ /^Question to the user/); exit} END{exit !ok}' "$f" 2>/dev/null; then oq="$oq$line"; else od="$od$line"; fi
 done
 [ -n "$oq" ] && { echo; echo "## open questions for the user (answer or ask first; the draft holds the options)"; printf '%s' "$oq"; }
-[ -n "$od" ] && { echo; echo "## open drafts"; printf '%s' "$od"; }
-[ -n "$oq$od" ] && echo "show the user every draft above in your first reply, one clickable markdown link to its .md file each"
+shown=$oq
+if [ -n "$od" ]; then
+  k="drafts-$(sum_of "$od")"; due_seen "$k" || shown=1
+  due_notice "$k" "$(printf '%s' "$od" | grep -c .) open draft(s) in backlog/drafts" "$(printf '\n## open drafts\n%s' "$od")"
+fi
+[ -n "$shown" ] && echo "name every draft listed above by its ID in your first reply"
 [ -n "$dues" ] && { echo; echo "due (offered earlier today, do not start unasked): $dues"; }
-echo; echo "## handoff"
+echo
 if [ -f docs/agent/HANDOFF.md ]; then
-  # consumed: a handoff is written for exactly the next session; any commit after the one that last touched it means that session ran
-  hc=$(git log -1 --format=%H -- docs/agent/HANDOFF.md 2>/dev/null); n=0
-  [ -n "$hc" ] && n=$(git rev-list --count "$hc..HEAD" 2>/dev/null || echo 0)
-  if [ "$n" -ge "${HANDOFF_STALE_COMMITS:-1}" ]; then
-    echo "HANDOFF.md is consumed ($n commits since it was written): content not shown, ignore it. State is in git and the backlog. If the last session skipped the handoff, delete the file (committed)."
+  echo "## handoff"
+  if [ -z "$ha" ]; then
+    echo "HANDOFF.md is consumed ($hn commits since it was written): content not shown, ignore it. State is in git and the backlog. If the last session skipped the handoff, delete the file (committed)."
   else
     sed -n '1,40p' docs/agent/HANDOFF.md
     [ "$(wc -c < docs/agent/HANDOFF.md)" -gt 2048 ] && echo "WARNING: HANDOFF.md is over 2 KB: rewrite it from scratch (handoff skill); it is loaded every session"
@@ -155,9 +185,9 @@ if [ -f docs/agent/HANDOFF.md ]; then
     hv=$(grep -oiE '(^|[^a-z])stem( version)?:? v?[0-9]+\.[0-9]+\.[0-9]+' docs/agent/HANDOFF.md | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+$')
     [ -n "$hv" ] && [ -n "${lv:-}" ] && [ "$hv" != "$lv" ] && echo "WARNING: HANDOFF.md names stem $hv but STEM_VERSION is $lv: the handoff may be stale; check it against the current state"
   fi
-else echo "no HANDOFF.md (clean boundary: state is in git and the backlog)"; fi
+else echo "## handoff: none"; fi
 # BSD sed (macOS) needs the backup argument that GNU sed lets you omit; agents trip over it again and again
-[ "$(uname -s 2>/dev/null)" = Darwin ] && { echo; echo "macOS: write \`sed -i '' -e ...\` (in-place sed needs the empty argument here; \`sed -i -e ...\` fails or leaves a stray file)"; }
+[ "$(uname -s 2>/dev/null)" = Darwin ] && { echo; echo "macOS: in-place sed is \`sed -i '' -e ...\` (empty argument required)"; }
 mn=$(echo "$mc" | awk '{print $2}')  # named by the agent's hook input; setup then skips its model question
 [ -n "$mn" ] && [ "$mn" != "-" ] && { echo; echo "MODEL IN USE: $mn${CLAUDE_EFFORT:+, effort $CLAUDE_EFFORT} (from the agent, not asked)"; }
 case "$mc" in lean\ *)
