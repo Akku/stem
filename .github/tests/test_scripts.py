@@ -2647,7 +2647,8 @@ class DoneSinceBatch(SandboxRepo):
         import scale_fixture
         scale_fixture.build(fx, 450)
         t = time.time(); r = run(["bash", "scripts/session-start.sh"], fx, self.env); took = time.time() - t
-        self.assertLess(took, 10, f"session-start took {took:.1f}s on 450 tasks (budget 10 s, TASK-481)")
+        budget = 20 if os.environ.get("CI") else 10  # TASK-531: GitHub macos-latest ran 11.3 s where a Mac takes about 5 s
+        self.assertLess(took, budget, f"session-start took {took:.1f}s on 450 tasks (budget {budget} s, TASK-481)")
         self.assertIn("Rules: see AGENTS.md", r.stdout)  # ran to the end
 
 
