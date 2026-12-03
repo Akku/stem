@@ -838,6 +838,52 @@ class RetroMetrics(SandboxRepo):
         self.assertNotIn("decision-1", r.stdout)
 
 
+class TaskDerived(SandboxRepo):
+    """TASK-538: done_time() finds the task's own Done commit without `git log --follow` (which jumped to look-alike task files)."""
+    def commit_at(self, msg, day):
+        ts = f"2026-10-{day:02d}T12:00:00+0000"
+        run(["git", "add", "-A"], self.repo); r = run(["git", "commit", "-qm", msg], self.repo, {**self.env, "GIT_AUTHOR_DATE": ts, "GIT_COMMITTER_DATE": ts})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return int(run(["git", "log", "-1", "--format=%ct"], self.repo).stdout)
+
+    def done_times(self, paths):
+        code = "import sys, json; sys.path.insert(0, 'scripts'); import task_derived as d; print(json.dumps([d.done_time(p) for p in sys.argv[1:]] + [d.done_time.cache_info().hits]))"
+        r = run([sys.executable, "-c", code, *paths, paths[0]], self.repo, self.env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def test_own_done_commit_after_move_rename_and_look_alike(self):
+        body = "\n## Description\n" + "Same long text for every task. " * 40 + "\n"
+        t = self.repo / "backlog/tasks"
+        for n in (1, 2, 3): self.task(n, status="In Progress", extra=body)
+        self.commit_at("TASK-1, TASK-2, TASK-3: created", 1)
+        self.task(3, extra=body); done3 = self.commit_at("TASK-3: done", 2)  # the look-alike, Done earlier
+        self.task(1, extra=body); done1 = self.commit_at("TASK-1: done", 3)
+        (self.repo / "backlog/completed").mkdir()
+        run(["git", "mv", str(t / "task-1 - T1.md"), str(self.repo / "backlog/completed/task-1 - T1.md")], self.repo)
+        self.commit_at("TASK-1: moved", 4)  # pure move after Done
+        self.task(2, extra=body); done2 = self.commit_at("TASK-2: done", 5)
+        run(["git", "mv", str(t / "task-2 - T2.md"), str(t / "task-2 - New title.md")], self.repo)
+        self.commit_at("TASK-2: renamed", 6)  # title change after Done
+        (self.repo / "backlog/archive/tasks").mkdir(parents=True)
+        run(["git", "mv", str(t / "task-3 - T3.md"), str(self.repo / "backlog/archive/tasks/task-3 - T3.md")], self.repo)
+        self.task(4, extra=body); done4 = self.commit_at("TASK-4: created and done; TASK-3 archived", 7)  # --follow paired task-4 with the look-alike
+        (self.repo / "backlog/archive/tasks/task-3 - T3.md").unlink(); self.task(5, extra=body)
+        done5 = self.commit_at("TASK-5: created and done; TASK-3 removed", 8)
+        got = self.done_times(["backlog/completed/task-1 - T1.md", "backlog/tasks/task-2 - New title.md", "backlog/tasks/task-4 - T4.md", "backlog/tasks/task-5 - T5.md"])
+        self.assertNotIn(done3, got[:4])
+        self.assertEqual(got[:4], [done1, done2, done4, done5])
+        self.assertGreaterEqual(got[4], 1, "done_time() is cached per path")
+
+    def test_unreadable_transcript_is_skipped_and_counted(self):
+        d = self.tmp / "tr"; d.mkdir(); (d / "broken.jsonl").mkdir()
+        write_jsonl(d / "ok.jsonl", [{"type": "user", "timestamp": "2026-10-20T10:00:00Z", "message": {"content": "hi"}}])
+        code = "import sys; sys.path.insert(0, 'scripts'); import task_derived as d; print(len(d.scan_dirs([sys.argv[1]])))"
+        r = run([sys.executable, "-c", code, str(d)], self.repo, self.env)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "1"), r.stderr)
+        self.assertIn("1 unreadable transcript file(s) skipped", r.stderr)
+
+
 class SandboxScript(SandboxRepo):
     """sandbox.sh with a stub docker on PATH (no Docker needed)."""
     def stub(self):

@@ -6,10 +6,11 @@ corrections (TASK-517) = user messages in transcripts after the Done commit and 
   sessions linked to the task: a session is linked when a commit naming the task ID falls inside its window (first to last record) + 10 min.
   None without any linked session (unknown, never 0). The link rule is documented once, in R-LIFECYCLE 1.6.
 Run from the repository root."""
-import glob, json, datetime, os, re, subprocess, sys
+import functools, glob, json, datetime, os, re, subprocess, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 import stem_status
 ST = stem_status.load()
+UNREADABLE = 0   # transcripts scan() could not open (TASK-538)
 
 
 def commit_list():
@@ -23,11 +24,49 @@ def commit_list():
     return res
 
 
+_PREFIX = re.compile(r"([^/]+?-\d+(?:\.\d+)*) - [^/]*\.md$")
+
+
+@functools.lru_cache(maxsize=None)
+def _done_index(root):
+    """{task file prefix ('task-12'): epoch of its Done commit} for every task under the backlog root, from ONE git log pass (TASK-538).
+    Renames are off, so a move shows as a deleted plus an added file: a commit counts for a task only when it adds a Done status line
+    to one of its files and removes none, so a pure move or rename of a Done file never counts. Newest qualifying commit wins."""
+    status = "^status: [\"']?" + stem_status.ere(ST.done)
+    log = subprocess.run(["git", "-c", "core.quotePath=false", "log", "--no-renames", "--format=%x01%ct", "-p", "-U0", "-G" + status,
+                          "--", root or "."], capture_output=True, text=True, errors="replace").stdout
+    line = re.compile(r"^([+-])status: [\"']?" + re.escape(ST.done) + r"[\"']?\s*$")
+    index = {}
+    for block in log.split("\x01")[1:]:   # newest first
+        head, _, diff = block.partition("\n")
+        if not head.strip().isdigit():
+            continue
+        signs, key = {}, None
+        for ln in diff.splitlines():
+            if ln.startswith("diff --git "):
+                m = _PREFIX.search(ln.rpartition(" b/")[2])
+                key = m.group(1) if m else None
+            elif key and (mm := line.match(ln)):
+                signs.setdefault(key, set()).add(mm.group(1))
+        for key, sg in signs.items():
+            if key not in index and sg == {"+"}:
+                index[key] = int(head.strip())
+    return index
+
+
+@functools.lru_cache(maxsize=None)
 def done_time(path):
-    """Epoch of the commit that set the task file's status to Done, or None."""
-    g = subprocess.run(["git", "log", "-1", "--follow", "--format=%ct", "-G^status: [\"']?" + stem_status.ere(ST.done), "--", path],
-                       capture_output=True, text=True, errors="replace").stdout.strip()
-    return int(g) if g.isdigit() else None
+    """Epoch of the commit that set the task's status to Done, or None (cached per path; TASK-538).
+    No `git log --follow`: task files look alike, so rename detection jumped to another task's file (13 % wrong in a field project).
+    The task is found by its file name prefix (`task-12 - `) in every backlog folder (tasks, completed, archive) and under every title."""
+    parts = path.replace(os.sep, "/").split("/")
+    m = _PREFIX.search(parts[-1])
+    cut = len(parts) - 1   # a file outside the known folders: search its own folder
+    if len(parts) >= 2 and parts[-2] in ("tasks", "completed"):
+        cut = len(parts) - (3 if len(parts) >= 3 and parts[-3] == "archive" else 2)
+    if not m:
+        return None
+    return _done_index("/".join(parts[:cut])).get(m.group(1))
 
 
 def is_user_message(r):
@@ -45,9 +84,16 @@ def _epoch(s):
 
 
 def scan(path):
-    """(start, end, [user message epochs]) of one transcript's main thread, or None without timestamps."""
+    """(start, end, [user message epochs]) of one transcript's main thread, or None without timestamps or when unreadable."""
     times, users = [], []
-    for line in open(path, encoding="utf-8", errors="replace"):
+    global UNREADABLE
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            lines = list(fh)
+    except OSError:
+        UNREADABLE += 1
+        return None
+    for line in lines:
         try:
             r = json.loads(line)
         except ValueError:
@@ -64,8 +110,12 @@ def scan(path):
 
 
 def scan_dirs(dirs):
-    """scan() of every transcript in the given folders."""
-    return [x for d in dirs for f in sorted(glob.glob(glob.escape(d) + "/*.jsonl")) if (x := scan(f))]
+    """scan() of every transcript in the given folders; unreadable files are skipped and counted on stderr (TASK-538)."""
+    before = UNREADABLE
+    res = [x for d in dirs for f in sorted(glob.glob(glob.escape(d) + "/*.jsonl")) if (x := scan(f))]
+    if (bad := UNREADABLE - before):
+        print(f"note: {bad} unreadable transcript file(s) skipped", file=sys.stderr)
+    return res
 
 
 def corrections(path, tid, commits, sessions):
