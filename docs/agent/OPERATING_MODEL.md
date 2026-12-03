@@ -438,6 +438,7 @@ Project agents live in `.claude/agents/<name>.md` (for example `ux-designer`, se
 ## 11. Review should be risk-triggered, not universal
 
 The Definition of Done carries one item for it (written at setup into the Backlog.md configuration): for `size-L`, more than about 500 changed lines, or new command execution, data access or authentication, an independent review ran or the waiver is justified. It puts the decision at the moment of closing, where this section is otherwise not loaded.
+In a STEM update (`stem-update` skill) files taken unchanged from the STEM release (copies and clean `git merge-file` results of STEM-owned files) do not count toward the line threshold: that text was part of the release. Count only hand-resolved conflicts and changes to project-owned files; the other triggers stay.
 
 Independent review has value, but it also consumes tokens, wall-clock time, and coordination effort.
 
