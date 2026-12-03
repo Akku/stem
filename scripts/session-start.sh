@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Session bootstrap: compact current-state summary. Changes no project files; writes a version-check cache
+# Session bootstrap: compact current-state summary. Changes no project files (only releases drafts a killed Tron run left hidden); writes a version-check cache
 # under ${TMPDIR:-/tmp}/agent-logs and contacts GitHub at most daily. Offline: STEM_OFFLINE=1 skips all network calls.
 set -u
 # model class (R-ROUTING, Model classes): read the hook input before anything else can consume stdin; empty without python3 or input
@@ -23,6 +23,9 @@ if [ -f docs/agent/HANDOFF.md ]; then
   [ -n "$hc" ] && hn=$(git rev-list --count "$hc..HEAD" 2>/dev/null || echo 0)
   [ "$hn" -lt "${HANDOFF_STALE_COMMITS:-1}" ] && ha=1
 fi
+# TASK-536: a killed Tron run leaves the user's drafts hidden from git; release them before the status below (a live run's stay)
+hd=""; [ -z "$tron" ] && [ -f "$(git rev-parse --git-path tron-held-drafts.json 2>/dev/null)" ] && hd=$(python3 "$(dirname "$0")/tron.py" release-drafts 2>&1)
+[ -n "$hd" ] && { printf '%s\n\n' "$hd"; }
 echo "## git"
 if git rev-parse --git-dir >/dev/null 2>&1; then
   echo "branch: $(git branch --show-current)"

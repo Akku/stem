@@ -165,6 +165,8 @@ if beh == "ac_crash":
     run("git", "add", "-A"); run("git", "commit", "-qm", "sneaky"); os.kill(os.getppid(), 9); sys.exit(1)
 if beh == "dirty":
     open("junk.txt", "w").write("x")
+if beh == "commit_draft":  # TASK-536: a session forces a held draft of the user into a commit
+    run("git", "add", "-f", "--", "backlog/drafts/draft-1 - memo.md")
 run("git", "add", "-A", ":!junk.txt")
 run("git", "commit", "-qm", task + ": work")
 print(json.dumps({"session_id": sid, "total_cost_usd": 0.25, "modelUsage": {"fake-model": {}}}))
@@ -2746,6 +2748,23 @@ class Check(unittest.TestCase):
         self.assertEqual(git(self.proj, "status", "--porcelain").stdout, "")
         r = self.check(); self.assertNotIn("TASK-1 AC#2", r.stdout); self.assertIn("TASK-2 AC#1 needs the user's judgement", r.stdout)
 
+    def test_split_out_leaves_uncommitted_drafts_of_the_user_alone(self):  # TASK-536
+        self.task("TASK-1", acs="- [ ] #1 the GM edits initiative\n- [ ] #2 a player edits only their own character\n")
+        self.sweep("# Sweep: m-9\n## Questions\n- none\n## Needs the user\n- [ ] N1 (TASK-1 AC#2) interface: no ownership model\n")
+        self.commit()
+        drafts = self.proj / "backlog/drafts"; drafts.mkdir(parents=True)
+        (drafts / "draft-1 - memo.md").write_text("memo\n"); (drafts / "draft-2 - staged.md").write_text("staged\n")
+        git(self.proj, "add", "--", "backlog/drafts/draft-2 - staged.md")
+        before = git(self.proj, "status", "--porcelain", "--untracked-files=all").stdout
+        bin_ = self.tmp / "bin"; bin_.mkdir(exist_ok=True); (bin_ / "backlog").write_text(FAKE_BACKLOG); (bin_ / "backlog").chmod(0o755)
+        env = dict(os.environ, PATH=f"{bin_}{os.pathsep}{os.environ['PATH']}", **GIT_ENV)
+        r = subprocess.run([sys.executable, str(TRON), "split-out", "--milestone", "m-9", "--root", str(self.proj)], capture_output=True, text=True, env=env)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("N1: TASK-1 AC#2", r.stdout)
+        self.assertEqual(git(self.proj, "status", "--porcelain", "--untracked-files=all").stdout, before)
+        self.assertNotIn("backlog/drafts", git(self.proj, "log", "--format=", "--name-only").stdout)
+        self.assertEqual(((drafts / "draft-1 - memo.md").read_text(), (drafts / "draft-2 - staged.md").read_text()), ("memo\n", "staged\n"))
+
     def test_manual_split_releases_the_blocked_parent(self):  # TASK-398
         self.task("TASK-1", acs="- [ ] #1 the GM edits initiative\n- [ ] #2 a player edits only their own character\n")
         self.commit()
@@ -3173,6 +3192,202 @@ class CommitMessages(unittest.TestCase):
                 f.write_text(msg + "\n")
                 r = subprocess.run(["bash", str(hook), str(f)], capture_output=True, text=True)
                 self.assertEqual(r.returncode, 0, f"hook rejects {msg!r}: {r.stderr}")
+
+class HeldDrafts(unittest.TestCase):
+    """TASK-536: uncommitted drafts of the user never block tron.py and are never committed, stashed, reset or lost."""
+    MEMO, TRACKED, STAGED, GONE = ("backlog/drafts/draft-1 - Memo über [x].md", "backlog/drafts/draft-2 - tracked.md",
+                                   "backlog/drafts/draft-4 - staged.md", "backlog/drafts/draft-3 - deleted.md")
+
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.proj = self.tmp / "p"; self.proj.mkdir()
+        old = dict(os.environ); os.environ.update(GIT_ENV)
+        self.addCleanup(lambda: (os.environ.clear(), os.environ.update(old)))
+        sys.path.insert(0, str(ROOT / "scripts")); import tron
+        self.T = tron
+        self.g("init", "-q", "-b", "main")
+        for rel, text in (("code.txt", "base\n"), (self.TRACKED, "committed\n"), (self.GONE, "committed\n")):
+            self.put(rel, text)
+        self.g("add", "-A"); self.g("commit", "-qm", "base")
+
+    def g(self, *a, cwd=None):
+        r = git(cwd or self.proj, *a)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+    def put(self, rel, text, root=None):
+        f = (root or self.proj) / rel
+        f.parent.mkdir(parents=True, exist_ok=True); f.write_text(text)
+
+    def user_changes(self):
+        self.put(self.MEMO, "memo\n"); self.put(self.TRACKED, "changed by user\n")
+        self.put(self.STAGED, "staged\n"); self.g("add", "--", self.STAGED); self.put(self.STAGED, "staged then edited\n")  # AM
+        self.put("backlog/drafts/draft-5 - vanishes.md", "only staged\n"); self.g("add", "--", "backlog/drafts/draft-5 - vanishes.md")
+        (self.proj / "backlog/drafts/draft-5 - vanishes.md").unlink()  # AD
+        (self.proj / self.GONE).unlink()
+        return self.snapshot()
+
+    def snapshot(self):
+        d = self.proj / "backlog/drafts"
+        return (self.g("status", "--porcelain", "--untracked-files=all"), self.g("ls-files", "-s"),
+                {f.name: f.read_text() for f in d.iterdir()} if d.is_dir() else {})
+
+    def assert_clean_metadata(self):
+        self.assertFalse((self.proj / ".git/tron-held-drafts.json").exists())
+        self.assertFalse((self.proj / ".git/tron-held-drafts").exists())
+        ex = self.proj / ".git/info/exclude"
+        self.assertNotIn("tron held", ex.read_text() if ex.exists() else "")
+
+    def test_drafts_alone_do_not_refuse_a_run_start_other_changes_do(self):
+        self.user_changes()
+        self.assertEqual(self.T.dirty_besides_drafts(self.proj), [])
+        self.T.prepare_branch(self.proj, "m-1", False)
+        self.put("other.txt", "x\n")
+        self.assertEqual(len(self.T.dirty_besides_drafts(self.proj)), 1)
+        with self.assertRaisesRegex(self.T.TronError, "not clean"):
+            self.T.prepare_branch(self.proj, "m-2", False)
+        (self.proj / "other.txt").unlink()
+        self.g("mv", self.TRACKED, "moved.md")  # a rename out of drafts refuses
+        self.assertTrue(self.T.dirty_besides_drafts(self.proj))
+
+    def test_hold_survives_add_stash_reset_and_release_restores_staged_state(self):
+        before = self.user_changes()
+        self.T.hold_drafts(self.proj)
+        self.assertEqual(self.T.tree_dirty(self.proj), [])
+        base = self.T.head(self.proj)
+        self.put("code.txt", "work\n"); self.put("backlog/drafts/draft-9 - of the run.md", "run\n")
+        self.g("add", "-A"); self.g("commit", "-qm", "worker")
+        self.assertEqual(self.T.drafts_committed(self.proj, base), [])
+        self.put("code.txt", "broken\n"); self.put("new.txt", "n\n")
+        self.g("stash", "push", "-u", "-q"); self.g("reset", "-q", "--hard", base); self.g("clean", "-qfd")
+        self.T.release_drafts(self.proj, restore=True)
+        self.assertEqual(self.snapshot(), before)
+        self.assert_clean_metadata()
+
+    def test_intent_to_add_draft_comes_back_as_intent_to_add(self):
+        self.put(self.MEMO, "memo\n"); self.g("add", "-N", "--", self.MEMO)
+        before = self.snapshot()
+        self.T.hold_drafts(self.proj)
+        self.assertEqual(self.T.tree_dirty(self.proj), [])
+        self.T.release_drafts(self.proj, restore=True)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_checkout_of_a_branch_with_the_same_path_gives_the_users_file_back(self):
+        self.g("checkout", "-q", "-b", "other"); self.put(self.MEMO, "branch version\n"); self.g("add", "-A"); self.g("commit", "-qm", "b"); self.g("checkout", "-q", "main")
+        self.put(self.MEMO, "memo\n")
+        self.T.hold_drafts(self.proj)
+        self.g("checkout", "-q", "other")  # git overwrites the ignored file without a word
+        self.assertEqual((self.proj / self.MEMO).read_text(), "branch version\n")
+        self.T.release_drafts(self.proj, restore=True)
+        self.assertEqual((self.proj / self.MEMO).read_text(), "memo\n")
+        kept = list((self.proj / ".git/tron-held-drafts-kept").rglob("*.md"))
+        self.assertEqual([k.read_text() for k in kept], ["branch version\n"])
+        self.assert_clean_metadata()
+
+    def test_deleted_and_edited_held_drafts(self):
+        self.put(self.MEMO, "memo\n"); (self.proj / self.GONE).unlink()
+        self.T.hold_drafts(self.proj)
+        (self.proj / self.MEMO).unlink(); self.put(self.GONE, "back by a session\n")
+        self.T.release_drafts(self.proj, restore=True)
+        self.assertEqual((self.proj / self.MEMO).read_text(), "memo\n")
+        self.assertFalse((self.proj / self.GONE).exists())
+
+    def test_stale_release_never_overwrites_and_leaves_live_holds_alone(self):
+        self.put(self.MEMO, "memo\n"); self.put(self.TRACKED, "changed\n")
+        self.T.hold_drafts(self.proj)
+        state = self.proj / ".git/tron-held-drafts.json"
+        live = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        self.addCleanup(live.kill)
+        def owner(**kw):
+            state.write_text(json.dumps(dict(json.loads(state.read_text()), **kw)))
+        owner(pid=live.pid)
+        self.assertIsNone(self.T.release_stale_hold(self.proj)); self.assertTrue(state.exists())
+        with self.assertRaisesRegex(self.T.TronError, "held by another process"):
+            self.T.hold_drafts(self.proj)
+        owner(host="elsewhere")
+        self.assertIn("on host elsewhere", self.T.release_stale_hold(self.proj)); self.assertTrue(state.exists())
+        live.kill(); live.wait()
+        owner(host=self.T.socket.gethostname())
+        lock = self.proj / "docs/agent/tron/LOCK"; self.put("docs/agent/tron/LOCK", str(os.getpid()))
+        self.assertIsNone(self.T.release_stale_hold(self.proj)); self.assertTrue(state.exists())
+        lock.unlink()
+        self.put(self.MEMO, "edited after the kill\n"); (self.proj / self.TRACKED).unlink()
+        self.assertIn("released 2", self.T.release_stale_hold(self.proj))
+        self.assertEqual((self.proj / self.MEMO).read_text(), "edited after the kill\n")
+        self.assertEqual((self.proj / self.TRACKED).read_text(), "changed\n")
+        self.assertEqual([k.read_text() for k in (self.proj / ".git/tron-held-drafts-kept").rglob("*.md")], ["memo\n"])
+        self.assert_clean_metadata()
+
+    def test_release_in_one_worktree_keeps_the_hold_of_another(self):
+        other = self.tmp / "wt"
+        self.g("worktree", "add", "-q", str(other), "-b", "w")
+        self.put(self.MEMO, "a\n"); self.put(self.MEMO, "b same path\n", other); self.put("backlog/drafts/draft-7 - only b.md", "b\n", other)
+        status = lambda root: self.g("status", "--porcelain", "--untracked-files=all", cwd=root)
+        a0, b0 = status(self.proj), status(other)
+        self.T.hold_drafts(self.proj)
+        self.T.hold_drafts(other)
+        self.T.release_drafts(self.proj, restore=True)
+        self.assertEqual(status(other), "")
+        self.T.release_drafts(other, restore=True)
+        self.assertEqual((status(self.proj), status(other)), (a0, b0))
+        self.assertEqual((other / self.MEMO).read_text(), "b same path\n")
+        self.assert_clean_metadata()
+
+    def test_session_start_releases_a_stale_hold(self):
+        shutil.copytree(ROOT / "scripts", self.proj / "scripts", ignore=shutil.ignore_patterns("__pycache__", "local"))
+        self.g("add", "-A"); self.g("commit", "-qm", "scripts")
+        self.put(self.MEMO, "memo\n")
+        script = f"import sys; sys.path.insert(0, 'scripts'); import tron, pathlib; tron.hold_drafts(pathlib.Path('.').resolve())"
+        subprocess.run([sys.executable, "-B", "-c", script], cwd=self.proj, check=True, capture_output=True)  # the holder is gone afterwards
+        self.assertEqual(self.g("status", "--porcelain", "--untracked-files=all", "--", "backlog"), "")
+        env = {k: v for k, v in os.environ.items() if k != "STEM_TRON"}
+        start = lambda **kw: subprocess.run(["bash", "scripts/session-start.sh"], cwd=self.proj, capture_output=True, text=True,
+                                            env=dict(env, STEM_OFFLINE="1", HOME=str(self.tmp), TMPDIR=str(self.tmp), **kw)).stdout
+        start(STEM_TRON="1")
+        self.assertTrue((self.proj / ".git/tron-held-drafts.json").exists())
+        out = start()
+        self.assertIn("released 1 held draft", out); self.assertIn("draft-1", out.split("recent commits")[0])
+        self.assert_clean_metadata()
+
+
+class HeldDraftsRun(unittest.TestCase):
+    """TASK-536: end to end with the fake agent."""
+    setUp_base, behavior, config, state, tron, journal, evaluator_plan = (Tron.setUp, Tron.behavior, Tron.config, Tron.state, Tron.tron, Tron.journal,
+                                                                         Tron.evaluator_plan)
+    MEMO, TRACKED = "backlog/drafts/draft-1 - memo.md", "backlog/drafts/draft-2 - tracked.md"
+
+    def setUp(self):
+        self.setUp_base()
+        self.config({"max_repairs": 0})
+        (self.proj / "backlog/drafts").mkdir(parents=True)
+        (self.proj / self.TRACKED).write_text("committed\n")
+        git(self.proj, "add", "-A"); git(self.proj, "commit", "-qm", "draft")
+        (self.proj / self.MEMO).write_text("memo\n"); (self.proj / self.TRACKED).write_text("changed\n")
+
+    def assert_kept(self):
+        self.assertEqual(((self.proj / self.MEMO).read_text(), (self.proj / self.TRACKED).read_text()), ("memo\n", "changed\n"))
+        status = git(self.proj, "status", "--porcelain", "--untracked-files=all", "--", "backlog/drafts").stdout
+        self.assertIn("draft-1 - memo", status); self.assertIn("draft-2 - tracked", status)
+        self.assertFalse((self.proj / ".git/tron-held-drafts.json").exists())
+
+    def test_a_run_with_user_drafts_starts_and_leaves_them_alone(self):
+        self.behavior({"TASK-2": "dirty"})
+        r = self.tron("run", "--milestone", "m-1", "--run-id", "r1")
+        self.assertIn("2 uncommitted draft(s) of yours", r.stdout, r.stderr)
+        self.assertEqual([self.journal()["tasks"][t]["state"] for t in ("TASK-1", "TASK-2")], ["accepted", "blocked"])
+        self.assertNotRegex(git(self.proj, "log", "--all", "--format=", "--name-only", "main..tron/m-1").stdout, r"draft-[12] ")
+        self.assert_kept()
+
+    def test_gate_stops_the_run_when_a_session_commits_a_held_draft(self):
+        self.behavior({"TASK-1": "commit_draft"})
+        r = self.tron("run", "--milestone", "m-1", "--run-id", "r1")
+        j = self.journal()
+        self.assertIn("user_drafts", json.dumps(j["sessions"][0]["gate"]), r.stdout + r.stderr)
+        self.assertEqual([s["task"] for s in j["sessions"]], ["TASK-1"])  # nothing else was started
+        self.assertEqual((self.proj / self.MEMO).read_text(), "memo\n")
+        self.assertFalse((self.proj / ".git/tron-held-drafts.json").exists())
+
 
 if __name__ == "__main__":
     import shard; shard.main()
