@@ -3355,6 +3355,7 @@ class HeldDraftsRun(unittest.TestCase):
     """TASK-536: end to end with the fake agent."""
     setUp_base, behavior, config, state, tron, journal, evaluator_plan = (Tron.setUp, Tron.behavior, Tron.config, Tron.state, Tron.tron, Tron.journal,
                                                                          Tron.evaluator_plan)
+    applier_setup, retro_apply, jr, changes, P1 = Tron.applier_setup, Tron.retro_apply, Tron.jr, Tron.changes, Tron.P1
     MEMO, TRACKED = "backlog/drafts/draft-1 - memo.md", "backlog/drafts/draft-2 - tracked.md"
 
     def setUp(self):
@@ -3387,6 +3388,19 @@ class HeldDraftsRun(unittest.TestCase):
         self.assertEqual([s["task"] for s in j["sessions"]], ["TASK-1"])  # nothing else was started
         self.assertEqual((self.proj / self.MEMO).read_text(), "memo\n")
         self.assertFalse((self.proj / ".git/tron-held-drafts.json").exists())
+
+    def test_retro_apply_with_held_drafts_commits_only_its_change(self):
+        (self.proj / self.MEMO).unlink(); (self.proj / self.TRACKED).write_text("committed\n")
+        self.applier_setup({"retro-P1": "pitfall"})  # its config commit takes the whole tree: drafts come after
+        (self.proj / self.MEMO).write_text("memo\n"); (self.proj / self.TRACKED).write_text("changed\n")
+        git(self.proj, "add", self.MEMO)
+        base = git(self.proj, "rev-parse", "HEAD").stdout.strip()
+        r = self.retro_apply([self.P1])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.changes()["P1"]["result"], "applied", r.stdout + r.stderr)  # the applier ran 'git add -A'
+        self.assertNotRegex(git(self.proj, "log", "--format=", "--name-only", f"{base}..HEAD").stdout, r"draft-[12] ")
+        self.assert_kept()
+        self.assertEqual(git(self.proj, "diff", "--cached", "--name-only").stdout.split("\n")[0], self.MEMO)  # still staged
 
 
 if __name__ == "__main__":
