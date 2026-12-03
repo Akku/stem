@@ -457,6 +457,9 @@ def hidden_paths(root):
 # ---- uncommitted drafts of the user (TASK-259): they never block a check or a run start, and the run never commits, stashes or resets them
 DRAFTS_DIR = "backlog/drafts/"
 HOLD_STATE, HOLD_COPIES, HOLD_KEPT = "tron-held-drafts.json", "tron-held-drafts", "tron-held-drafts-kept"  # under the git dir of this worktree
+# DRAFT-2 (TASK-536): the run owns its checkout; only drafts that existed before the start are told apart
+CHECKOUT_NOTE = ("Change nothing in this checkout until the run ends (work in another clone or worktree): the runner cannot tell "
+                 "your edits or new files from the session's and may commit, stash or reset them.")
 EXCLUDE_LOCK, OWN_HOLDS = "tron-exclude.lock", set()  # lock file in the common git dir; ids of the holds this process made
 
 
@@ -2390,7 +2393,8 @@ def detach_run(root, args, milestone, run_id):
     with open(log, "a") as out:
         proc = subprocess.Popen(cmd, cwd=root, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
     print(f"run {run_id} started as its own process (pid {proc.pid}); log {log.relative_to(root)}; "
-          f"report docs/agent/tron/REPORT-{run_id}.md. Stopping this command does not stop the run (STOP file does).", flush=True)
+          f"report docs/agent/tron/REPORT-{run_id}.md. Stopping this command does not stop the run (STOP file does). "
+          f"{CHECKOUT_NOTE}", flush=True)
     return proc.wait()
 
 
@@ -2508,6 +2512,7 @@ def run_loop(root, tron, args, milestone, jpath, run_id, ctx=None):
         journal = {"run_id": run_id, "milestone": milestone, "branch": branch, "started": now(), "ended": None, "complete": False,
                    "stop_reason": None, "start_commit": head(root), "ac_hashes": snapshot_acs(root), "tasks": {}, "sessions": []}
         print(f"run {run_id} on branch {branch} ({'reused' if existed else 'created'}); journal {jpath.relative_to(root)}")
+        print(CHECKOUT_NOTE)
     start_commit, acs0 = journal["start_commit"], journal["ac_hashes"]
     refs0 = branch_refs(root)  # the user's own work between sessions is legitimate: the reference is taken now
     journal.setdefault("refs_start", refs0)

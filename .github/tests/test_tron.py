@@ -753,6 +753,7 @@ class Tron(unittest.TestCase):
         r = self.tron("run", "--milestone", "m-1", "--run-id", "r1", "--detach")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("started as its own process", r.stdout)
+        self.assertIn("Change nothing in this checkout", r.stdout)
         log = (self.proj / "docs/agent/tron/run-r1.log").read_text()
         self.assertIn("run r1 on branch tron/m-1", log)
         self.assertTrue(self.journal()["complete"])
