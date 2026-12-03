@@ -689,6 +689,7 @@ Create detailed tasks only for the current milestone; later milestones remain de
 `STEM_VERSION` holds STEM's `repo` and the `version` this project was created or last updated from. `scripts/session-start.sh` compares it once per day with the public STEM repository and prints one line when a newer version exists. `STEM_OFFLINE=1` skips this and every other network call of the script.
 
 - Tell the user once about a newer version (one sentence) and offer the `stem-update` skill. Never update without the user's approval; never overwrite project-specific content (`Project specifics` in `AGENTS.md`, `PITFALLS.md`, `NEXT_RETRO.md`, skills the project changed).
+- `stem-update` is quiet by default: it applies what needs no decision, logs the rest in the task and shows the user a one-line result, real decisions, problems and the push; details only on request.
 - Updates are normal backlog tasks: read the STEM `CHANGELOG.md` entries since the local version, pick what helps this project, apply, verify, commit.
 - If STEM is unreachable, continue silently; the retro's *STEM version* section records it as not checked.
 <!-- RULE:R-STEM-UPDATE:END -->
