@@ -2,6 +2,9 @@
 
 Newest first. Projects read the entries newer than their `STEM_VERSION` (see `stem-update` skill). Each entry: what changed and who benefits; renames and removals get a `Migration:` line (what to rename or delete) that `stem-update` carries out.
 
+## Unreleased
+- **Task-links test waits for its background probe (TASK-533):** `test_doc_and_decision_links` waits until the probe started by its first hook call has written its answer before it fills the browser cache, so a late probe no longer overwrites it (red on the ubuntu CI runner). Migration: none.
+
 ## 2.5.0
 - **Session-start scale test fits the CI runner (TASK-531):** the 450-task session-start test allows 20 s when `CI` is set (GitHub macos-latest took 11.3 s, a Mac about 5 s) and keeps 10 s locally. Migration: none.
 - **`stem-update` is quiet by default (TASK-501, TASK-528):** the skill applies what needs no decision and logs it in the task; the user sees one result line, real decisions (intent conflicts, new modules, CLI changes, semantic gaps, stale files) and problems; finished update commits are pushed like any other (no extra yes, as in the `handoff` skill); details on request. New: class KEEP (the project changed a file STEM did not change; a STEM-owned one is named as stale), archives of `off` modules are refreshed every update, and project concepts STEM cannot map (semantic gaps) are kept and asked about. Benefits: shorter, decision-focused updates. Migration: copy `.claude/skills/stem-update/SKILL.md` and the `stem-update` line in `docs/agent/OPERATING_MODEL.md` (STEM version section).

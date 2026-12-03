@@ -1493,6 +1493,7 @@ class TaskLinks(Sandbox):
         self.assertIn("[doc-6](backlog/docs/doc-6%20-%20Design.md)", out)
         self.assertIn("[`decision-11`](backlog/decisions/decision-11%20-%20Pick.md)", out)
         self.assertIn("doc-99.", out); self.assertNotIn("[doc-99]", out)  # no file, no link
+        self.wait_for_cache(lambda c: not c["base"])  # TASK-533: the late probe of the first call would overwrite known() below
         port = self.serve("Demo"); self.known(port)
         out = self.hook("doc-6 and decision-11", port)
         self.assertIn("[doc-6](http://localhost:%d/documentation/doc-6)" % port, out)
