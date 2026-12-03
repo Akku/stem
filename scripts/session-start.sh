@@ -24,7 +24,7 @@ if [ -f docs/agent/HANDOFF.md ]; then
   [ "$hn" -lt "${HANDOFF_STALE_COMMITS:-1}" ] && ha=1
 fi
 # TASK-536: a killed Tron run leaves the user's drafts hidden from git; release them before the status below (a live run's stay)
-hd=""; [ -z "$tron" ] && [ -f "$(git rev-parse --git-path tron-held-drafts.json 2>/dev/null)" ] && hd=$(python3 "$(dirname "$0")/tron.py" release-drafts 2>&1)
+hd=""; [ -z "$tron" ] && { [ -f "$(git rev-parse --git-path tron-held-drafts.json 2>/dev/null)" ] || grep -q '^# tron held drafts: ' "$(git rev-parse --git-path info/exclude 2>/dev/null)" 2>/dev/null; } && hd=$(python3 "$(dirname "$0")/tron.py" release-drafts 2>&1)
 [ -n "$hd" ] && { printf '%s\n\n' "$hd"; }
 echo "## git"
 if git rev-parse --git-dir >/dev/null 2>&1; then

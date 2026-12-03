@@ -18,7 +18,7 @@ The evaluator gets no --max-turns (TASK-403: a turn limit ends it before its ver
 Placeholders: {prompt} {session_id} {task_id} {run_id} {milestone}. Roles: worker, evaluator, doctor, planner, retro
 (key <role>_cmd; a missing one falls back to worker_cmd).
 Python standard library only (macOS and Linux)."""
-import argparse, datetime, fnmatch, hashlib, json, os, pathlib, re, shutil, socket, subprocess, sys, time, uuid
+import argparse, contextlib, datetime, fcntl, fnmatch, hashlib, json, os, pathlib, re, shutil, socket, subprocess, sys, time, uuid
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # sibling module also when loaded by path
 import transcripts
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
@@ -457,6 +457,7 @@ def hidden_paths(root):
 # ---- uncommitted drafts of the user (TASK-259): they never block a check or a run start, and the run never commits, stashes or resets them
 DRAFTS_DIR = "backlog/drafts/"
 HOLD_STATE, HOLD_COPIES, HOLD_KEPT = "tron-held-drafts.json", "tron-held-drafts", "tron-held-drafts-kept"  # under the git dir of this worktree
+EXCLUDE_LOCK, OWN_HOLDS = "tron-exclude.lock", set()  # lock file in the common git dir; ids of the holds this process made
 
 
 def status_entries(root):
@@ -490,14 +491,66 @@ def held_drafts(root):
     return dict(state, tracked=state.get("tracked", []), untracked=state.get("untracked", []))
 
 
-def hold_markers(root):
-    """Begin and end line of this worktree's block: .git/info/exclude is shared by all linked worktrees."""
-    wt = git_ok(root, "rev-parse", "--absolute-git-dir").strip()
-    return f"# tron held drafts: begin {wt}", f"# tron held drafts: end {wt}"
-
-
 def exclude_pattern(path):
     return "/" + re.sub(r"([\\*?\[\] ])", r"\\\1", path)
+
+
+# one block per hold; the id, not the git dir path, ties it to its state: a sandbox mount or a moved folder changes the path
+HOLD_BLOCK = re.compile(r"^# tron held drafts: begin (\S+)[^\n]*\n.*?^# tron held drafts: end \1(?!\S)[^\n]*\n?", re.M | re.S)
+
+
+def common_git_dir(root):
+    return (root / git_ok(root, "rev-parse", "--git-common-dir").strip()).resolve()
+
+
+def live_hold_ids(common):
+    """Ids of the holds of all worktrees of this repository; None when one state cannot be read (then no block counts as orphaned)."""
+    ids = set()
+    for f in [common / HOLD_STATE, *common.glob(f"worktrees/*/{HOLD_STATE}")]:
+        try:
+            ids.add(json.loads(f.read_text()).get("id"))
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError):
+            return None
+    return ids
+
+
+def edit_exclude(root, drop=None, add=None):
+    """Rewrite .git/info/exclude, shared by all linked worktrees, under a lock and in one step. Blocks without a hold state
+    go (their worktree was removed), as does the block of hold 'drop'; add=(hold id, patterns) appends one. Returns the number
+    of blocks removed."""
+    common = common_git_dir(root)
+    ex = pathlib.Path(os.path.realpath(common / "info/exclude"))
+    if not add and not (ex.is_file() and b"# tron held drafts: " in ex.read_bytes()):
+        return 0
+    with open(common / EXCLUDE_LOCK, "a") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        old = ex.read_bytes().decode("utf-8", "surrogateescape") if ex.is_file() else ""
+        ids, removed = live_hold_ids(common), []
+
+        def sift(m):
+            if m[1] == drop or (ids is not None and m[1] not in ids):
+                removed.append(m[1])
+                return ""
+            return m[0]
+
+        text = HOLD_BLOCK.sub(sift, old)
+        if drop and re.search(rf"^# tron held drafts: begin {drop}(?!\S)", text, re.M):
+            raise TronError(f"{ex}: the block of held drafts {drop} has no end line; delete its lines by hand, then run again")
+        if add:
+            hold_id, patterns = add
+            where = git_ok(root, "rev-parse", "--absolute-git-dir").strip()
+            block = [f"# tron held drafts: begin {hold_id} {where}", *patterns, f"# tron held drafts: end {hold_id} {where}"]
+            text += ("" if not text or text.endswith("\n") else "\n") + "\n".join(block) + "\n"
+        if text != old:
+            ex.parent.mkdir(parents=True, exist_ok=True)
+            tmp = ex.with_name(ex.name + ".tron-tmp")
+            tmp.write_bytes(text.encode("utf-8", "surrogateescape"))
+            if ex.is_file():
+                shutil.copymode(ex, tmp)
+            os.replace(tmp, ex)
+    return len(removed)
 
 
 def hidden_by_other_worktrees(root):
@@ -542,11 +595,25 @@ def read_state_of(path):
 def hold_alive(root, state):
     """True while the process that holds the drafts may still run. A hold from another host (sandbox and host share a checkout)
     counts as alive: its process cannot be seen from here."""
-    if state.get("pid") is None:
+    if state.get("pid") is None or (state.get("id") in OWN_HOLDS and state["pid"] == os.getpid()):
         return False
     if state.get("host") != socket.gethostname():
         return True
     return state["pid"] != os.getpid() and pid_alive(state["pid"])
+
+
+def refuse_while_held(root):
+    """The one guard before a command takes over the drafts: a holder that may still run, here or on another host, keeps them."""
+    state = held_drafts(root)
+    if hold_alive(root, state):
+        raise TronError(f"drafts are held by another process (pid {state['pid']} on host {state.get('host')}); wait for it, "
+                        "or if it is gone: python3 scripts/tron.py release-drafts --force")
+
+
+def release_old_hold(root):
+    """Release what a stopped runner left behind, before a new hold or a checkout."""
+    refuse_while_held(root)
+    release_drafts(root)
 
 
 def hold_drafts(root):
@@ -554,10 +621,8 @@ def hold_drafts(root):
     changed or deleted tracked ones through skip-worktree. So status, 'add -A', stash, reset and clean leave them alone; drafts
     created afterwards are the run's own and are committed as before. Copies of the files and of staged versions stay under the
     git dir until release_drafts() undoes the hold."""
-    old = held_drafts(root)
-    if old.get("pid") is not None and old.get("host") == socket.gethostname() and hold_alive(root, old):
-        raise TronError(f"drafts are held by another process (pid {old['pid']}); wait for it, or if it is gone: scripts/tron.py release-drafts --force")
-    release_drafts(root)  # a killed runner may have left its hold behind
+    release_old_hold(root)
+    edit_exclude(root)  # blocks of removed worktrees would hide drafts here for good
     entries = user_drafts(root)
     entries += [("??", f) for f in hidden_by_other_worktrees(root) if f not in {p for _, p in entries}]
     if not entries:
@@ -565,7 +630,7 @@ def hold_drafts(root):
     copies_dir = git_file(root, HOLD_COPIES)
     shutil.rmtree(copies_dir, ignore_errors=True)
     copies_dir.mkdir(parents=True)
-    state = {"pid": os.getpid(), "host": socket.gethostname(), "tracked": [], "untracked": [], "files": {}, "staged": {}}
+    state = {"id": uuid.uuid4().hex, "pid": os.getpid(), "host": socket.gethostname(), "tracked": [], "untracked": [], "files": {}, "staged": {}}
     for n, (xy, f) in enumerate(entries):
         now_ = read_state_of(root / f)
         if now_ is None:
@@ -575,8 +640,9 @@ def hold_drafts(root):
         else:
             shutil.copy2(root / f, copies_dir / f"file-{n}")
             state["files"][f] = {"copy": f"file-{n}"}
-        if xy[0] not in " ?" or xy == " A":  # staged (or intent-to-add): remembered, then unstaged so that no commit of the run takes it
-            was, left = index_entry(root, f), head_entry(root, f)
+        gone_intent = xy == " D" and head_entry(root, f) is None  # 'git add -N', then the file was deleted
+        if xy[0] not in " ?" or xy == " A" or gone_intent:  # staged (or intent-to-add): remembered, then unstaged so that no commit of the run takes it
+            was, left = "intent" if gone_intent else index_entry(root, f), head_entry(root, f)
             entry = state["staged"][f] = {"was": was, "left": left}
             if was and was != "intent":
                 r = subprocess.run(["git", "cat-file", "blob", was.split()[1]], cwd=root, capture_output=True)
@@ -589,17 +655,19 @@ def hold_drafts(root):
     tmp = statefile.with_name(statefile.name + ".tmp")
     tmp.write_text(json.dumps(state))
     os.replace(tmp, statefile)  # first: a runner killed from here on is released later
+    OWN_HOLDS.add(state["id"])
     if state["staged"]:
         git_ok(root, "--literal-pathspecs", "reset", "-q", "--", *state["staged"])
     if state["untracked"]:
-        ex = git_file(root, "info/exclude")
-        ex.parent.mkdir(parents=True, exist_ok=True)
-        text = ex.read_text() if ex.is_file() else ""
-        begin, end = hold_markers(root)
-        pats = [exclude_pattern(f) for f in state["untracked"]]
-        ex.write_text(text + ("" if not text or text.endswith("\n") else "\n") + "\n".join([begin, *pats, end]) + "\n")
+        edit_exclude(root, add=(state["id"], [exclude_pattern(f) for f in state["untracked"]]))
     if state["tracked"]:
         git_ok(root, "update-index", "--skip-worktree", "--", *state["tracked"])
+    shown = sorted({f for _, f in status_entries(root)} & set(state["tracked"] + state["untracked"]))
+    if shown:  # a .gitignore negation outranks info/exclude: a later 'git add -A' of the run would take the draft
+        rule = sh(["git", "-c", "core.quotePath=false", "check-ignore", "-v", "--no-index", "--", shown[0]], root).stdout.split("\t")[0]
+        release_drafts(root, restore=True)
+        raise TronError(f"git still shows your held draft(s) {', '.join(shown)}: they cannot be kept out of the run"
+                        + (f" (ignore rule {rule} outranks .git/info/exclude)" if rule else "") + "; remove that rule, or commit or move the drafts")
     print(f"tron: {len(entries)} uncommitted draft(s) of yours stay out of this run", flush=True)
     return held_drafts(root)
 
@@ -668,34 +736,35 @@ def release_drafts(root, restore=False):
         if was is None:
             git_ok(root, "update-index", "--force-remove", "--", f)
         elif was == "intent":
-            if os.path.lexists(root / f):
-                git_ok(root, "--literal-pathspecs", "add", "-f", "-N", "--", f)
+            absent = not os.path.lexists(root / f)
+            if absent:  # git add -N needs a file; the entry stays when it goes again
+                (root / f).parent.mkdir(parents=True, exist_ok=True)
+                (root / f).touch()
+            git_ok(root, "--literal-pathspecs", "add", "-f", "-N", "--", f)
+            if absent:
+                (root / f).unlink()
         else:
             mode, sha = was.split()
             if source and source.is_file() and mode != "120000":
                 sha = git_ok(root, "hash-object", "-w", "--no-filters", str(source)).strip()
             git_ok(root, "update-index", "--add", "--cacheinfo", f"{mode},{sha},{f}")
-    ex = git_file(root, "info/exclude")
-    if ex.is_file():
-        begin, end = hold_markers(root)
-        ex.write_text(re.sub(rf"^{re.escape(begin)}\n.*?^{re.escape(end)}\n", "", ex.read_text(), flags=re.M | re.S))
+    edit_exclude(root, drop=state.get("id"))  # raises when the block cannot go: state and copies then stay
     statefile.unlink()
     shutil.rmtree(copies_dir, ignore_errors=True)
 
 
 def release_stale_hold(root, force=False):
-    """Release the hold a killed runner left behind. A live run (LOCK) or holder is left alone unless force. Returns a notice or None."""
+    """Release the hold a killed runner left behind. A live run (LOCK) or holder is left alone unless force. Returns a notice,
+    also whenever a hold stays (a reused pid or a changed host name can make a stale one look alive)."""
     if not git_file(root, HOLD_STATE).is_file():
-        return None
+        n = edit_exclude(root)
+        return f"removed {n} block(s) of held drafts a removed worktree left in .git/info/exclude" if n else None
     state = held_drafts(root)
     if not force:
-        if lock_pid(root):
-            return None
-        if hold_alive(root, state):
-            if state.get("host") != socket.gethostname():
-                return (f"drafts are held by a run on host {state.get('host')}; if that run is over: "
-                        "python3 scripts/tron.py release-drafts --force")
-            return None
+        running = lock_pid(root)
+        if running or hold_alive(root, state):
+            return (f"drafts stay hidden from git: held by a Tron command (pid {running or state.get('pid')} on host {state.get('host')}) "
+                    "that may still run; if it is over: python3 scripts/tron.py release-drafts --force")
     n = len(state["tracked"] + state["untracked"])
     release_drafts(root)
     return f"released {n} held draft(s) a stopped Tron run had left hidden from git"
@@ -704,7 +773,8 @@ def release_stale_hold(root, force=False):
 def release_own_hold(root):
     """At the end of the process that took the hold; a failure is reported, never raised over the result."""
     try:
-        if held_drafts(root).get("pid") in (None, os.getpid()):
+        state = held_drafts(root)
+        if state.get("pid") is None or state.get("id") in OWN_HOLDS:
             release_drafts(root, restore=True)
     except (TronError, OSError) as e:
         print(f"warning: your held drafts stay hidden from git; release them with 'python3 scripts/tron.py release-drafts': {e}", file=sys.stderr)
@@ -2280,6 +2350,7 @@ def cmd_run(args):
             pid = 0
         if pid and pid_alive(pid):
             raise TronError(f"another run is active (pid {pid}, {lock.relative_to(root)})")
+    refuse_while_held(root)  # before the LOCK: a run on another host keeps its LOCK too
     lock.write_text(str(os.getpid()))
     awake, msg = keep_awake(args.keep_awake or tron.get("keep_awake") is True)
     if msg:
@@ -2408,7 +2479,7 @@ def run_loop(root, tron, args, milestone, jpath, run_id, ctx=None):
                                 "to go on anyway run again with --accept-damage (the damage then becomes part of the run branch)")
             journal.setdefault("damage_history", []).append(journal.pop("aborted", None)); journal["damage"] = False
         branch = journal["branch"]
-        release_drafts(root)
+        release_old_hold(root)
         if git_ok(root, "branch", "--show-current").strip() != branch:
             if dirty_besides_drafts(root):
                 raise TronError("working tree is not clean; commit or stash first (the run continues on its own branch)")
@@ -2430,7 +2501,7 @@ def run_loop(root, tron, args, milestone, jpath, run_id, ctx=None):
             journal.setdefault("error_history", []).append({k: journal.pop(k) for k in ("error", "error_stash", "error_cleanup") if k in journal})
         print(f"resuming run {run_id} on branch {branch}; {len(journal['tasks'])} task(s) settled before")
     else:
-        release_drafts(root)
+        release_old_hold(root)
         branch, existed = prepare_branch(root, milestone, False)
         hold_drafts(root)
         jpath = root / JOURNAL_DIR / f"run-{run_id}.json"
@@ -3120,12 +3191,12 @@ def cmd_sweep(args):
 
 def cmd_split_out(args):
     root = pathlib.Path(args.root).resolve()
-    refuse_while_locked(root)
-    try:
-        hold_drafts(root)  # TASK-536: its commit takes the whole backlog folder
-        return split_out_open(root, args)
-    finally:
-        release_own_hold(root)
+    with run_lock(root, "split-out"):
+        try:
+            hold_drafts(root)  # TASK-536: its commit takes the whole backlog folder
+            return split_out_open(root, args)
+        finally:
+            release_own_hold(root)
 
 
 def split_out_open(root, args):
@@ -3325,23 +3396,12 @@ def cmd_retro(args):
         ids = calibrate_run(root, tron, journal, jpath)
         print(f"calibration drafted: {', '.join(ids)}" if ids else "calibration: every missed defect has an example")
     if args.apply:
-        lock = root / JOURNAL_DIR / "LOCK"  # never next to an active run on the same checkout
-        try:
-            pid = int(lock.read_text().strip()) if lock.is_file() else 0
-        except ValueError:
-            pid = 0
-        if pid and pid_alive(pid):
-            raise TronError(f"a run or another --apply is active (pid {pid}, {lock.relative_to(root)})")
-        lock.write_text(str(os.getpid()))
-        try:
-            hold_drafts(root)
-            apply_retro(root, tron, journal, jpath)
-        finally:
-            release_own_hold(root)
+        with run_lock(root, journal["run_id"]):
             try:
-                lock.unlink()
-            except OSError:
-                pass
+                hold_drafts(root)
+                apply_retro(root, tron, journal, jpath)
+            finally:
+                release_own_hold(root)
             try:
                 (root / JOURNAL_DIR / f"REPORT-{journal['run_id']}.md").write_text(build_report(root, journal, tron))
             except (OSError, TronError, KeyError, ValueError) as e:
@@ -3417,6 +3477,9 @@ def retro_gate(root, tron, base, tier, branch, refs0):
             return {"passed": False, "failures": [{"check": "branch", "reason": "history rewritten: the commit before the session is no longer an ancestor of HEAD"}]}
         if {k: v for k, v in branch_refs(root).items() if k != branch} != {k: v for k, v in refs0.items() if k != branch}:
             return {"passed": False, "failures": [{"check": "refs", "reason": "other branches changed during the session"}]}
+        taken = drafts_committed(root, base)
+        if taken:  # no revert: it would remove the user's file
+            return {"passed": False, "failures": [{"check": "user_drafts", "reason": "the session committed uncommitted drafts of the user: " + ", ".join(taken)}]}
         dirty = tree_dirty(root)
         if dirty:
             fails.append({"check": "tree", "reason": f"working tree not clean ({len(dirty)} entries)", "detail": "; ".join(dirty[:5])})
@@ -3466,7 +3529,10 @@ def revert_retro(root, base, msg):
     if tree_dirty(root):
         git_ok(root, "stash", "push", "-u", "-q", "-m", msg[:100], "--", ".", *EXCLUDE)
     at_base = set(git_ok(root, "ls-tree", "-r", "--name-only", base).splitlines())
+    held = held_drafts(root)
     for f in changed_paths(root, base):
+        if f in held["tracked"] + held["untracked"]:
+            continue  # a draft of the user is never restored or removed here
         if f in at_base:
             git_ok(root, "checkout", base, "--", f)
         else:
@@ -3564,7 +3630,7 @@ def apply_one(root, tron, journal, jpath, prop, rec):
             rec["experiment"] = EXPERIMENTS
     elif g.get("no_change"):
         rec["result"] = "stopped: the session hit an API error; a later --apply retries" if rec.get("api_error") else "skipped: the session changed nothing"
-    elif any(f["check"] in ("branch", "refs") for f in g["failures"]):
+    elif any(f["check"] in ("branch", "refs", "user_drafts") for f in g["failures"]):
         rec["result"] = "stopped: " + g["failures"][0]["reason"]
         write_journal(jpath, journal)
         raise TronError(f"retro change {prop['id']}: {g['failures'][0]['reason']}; the run branch needs the user")
@@ -3912,6 +3978,28 @@ def refuse_while_locked(root):
     pid = lock_pid(root)
     if pid:
         raise TronError(f"a run or --apply is active (pid {pid}, {lock.relative_to(root)}); try again when it has ended")
+
+
+@contextlib.contextmanager
+def run_lock(root, name):
+    """docs/agent/tron/LOCK for a command that holds drafts and commits (split-out, retro --apply): never next to a run."""
+    lock = root / JOURNAL_DIR / "LOCK"
+    if lock_pid(root):
+        raise TronError(f"a run or another --apply is active (pid {lock_pid(root)}, {lock.relative_to(root)}); try again when it has ended")
+    refuse_while_held(root)
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    lock.write_text(str(os.getpid()))
+    old = os.environ.get("STEM_TRON_RUN")
+    os.environ["STEM_TRON_RUN"] = old or name  # its own commits pass the pre-commit LOCK check
+    try:
+        yield
+    finally:
+        if old is None:
+            os.environ.pop("STEM_TRON_RUN", None)
+        try:
+            lock.unlink()
+        except OSError:
+            pass
 
 
 def cmd_defect(args):

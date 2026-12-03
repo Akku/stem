@@ -2758,9 +2758,14 @@ class Check(unittest.TestCase):
         before = git(self.proj, "status", "--porcelain", "--untracked-files=all").stdout
         bin_ = self.tmp / "bin"; bin_.mkdir(exist_ok=True); (bin_ / "backlog").write_text(FAKE_BACKLOG); (bin_ / "backlog").chmod(0o755)
         env = dict(os.environ, PATH=f"{bin_}{os.pathsep}{os.environ['PATH']}", **GIT_ENV)
+        git(self.proj, "checkout", "-q", "-b", "tron/m-9")  # the pre-commit LOCK check lets split-out's own commits through (review F1)
+        (self.proj / "scripts/githooks").mkdir(parents=True); (self.proj / ".git/hooks/pre-commit").write_text(
+            '#!/bin/sh\n[ -f docs/agent/tron/LOCK ] && [ -n "$STEM_TRON_RUN" ] && touch .git/split-commit-saw-lock\n'); (self.proj / ".git/hooks/pre-commit").chmod(0o755)
         r = subprocess.run([sys.executable, str(TRON), "split-out", "--milestone", "m-9", "--root", str(self.proj)], capture_output=True, text=True, env=env)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("N1: TASK-1 AC#2", r.stdout)
+        self.assertTrue((self.proj / ".git/split-commit-saw-lock").exists())
+        self.assertFalse((self.proj / "docs/agent/tron/LOCK").exists())
         self.assertEqual(git(self.proj, "status", "--porcelain", "--untracked-files=all").stdout, before)
         self.assertNotIn("backlog/drafts", git(self.proj, "log", "--format=", "--name-only").stdout)
         self.assertEqual(((drafts / "draft-1 - memo.md").read_text(), (drafts / "draft-2 - staged.md").read_text()), ("memo\n", "staged\n"))
@@ -3302,7 +3307,7 @@ class HeldDrafts(unittest.TestCase):
         def owner(**kw):
             state.write_text(json.dumps(dict(json.loads(state.read_text()), **kw)))
         owner(pid=live.pid)
-        self.assertIsNone(self.T.release_stale_hold(self.proj)); self.assertTrue(state.exists())
+        self.assertIn("may still run", self.T.release_stale_hold(self.proj)); self.assertTrue(state.exists())
         with self.assertRaisesRegex(self.T.TronError, "held by another process"):
             self.T.hold_drafts(self.proj)
         owner(host="elsewhere")
@@ -3310,7 +3315,7 @@ class HeldDrafts(unittest.TestCase):
         live.kill(); live.wait()
         owner(host=self.T.socket.gethostname())
         lock = self.proj / "docs/agent/tron/LOCK"; self.put("docs/agent/tron/LOCK", str(os.getpid()))
-        self.assertIsNone(self.T.release_stale_hold(self.proj)); self.assertTrue(state.exists())
+        self.assertIn("may still run", self.T.release_stale_hold(self.proj)); self.assertTrue(state.exists())
         lock.unlink()
         self.put(self.MEMO, "edited after the kill\n"); (self.proj / self.TRACKED).unlink()
         self.assertIn("released 2", self.T.release_stale_hold(self.proj))
@@ -3333,6 +3338,95 @@ class HeldDrafts(unittest.TestCase):
         self.assertEqual((status(self.proj), status(other)), (a0, b0))
         self.assertEqual((other / self.MEMO).read_text(), "b same path\n")
         self.assert_clean_metadata()
+
+    def foreign_hold(self):
+        self.T.hold_drafts(self.proj)
+        state = self.proj / ".git/tron-held-drafts.json"
+        state.write_text(json.dumps(dict(json.loads(state.read_text()), host="elsewhere", pid=1)))
+        return state
+
+    def test_no_command_takes_over_the_hold_of_another_host(self):  # review F1
+        self.put(self.MEMO, "memo\n")
+        state = self.foreign_hold(); before = state.read_text()
+        for call in (self.T.hold_drafts, self.T.release_old_hold, self.T.refuse_while_held):
+            with self.assertRaisesRegex(self.T.TronError, "on host elsewhere"):
+                call(self.proj)
+        with self.assertRaisesRegex(self.T.TronError, "on host elsewhere"):
+            with self.T.run_lock(self.proj, "split-out"):
+                self.fail("taken")
+        self.assertEqual(state.read_text(), before)
+        self.assertFalse((self.proj / "docs/agent/tron/LOCK").exists())
+        self.assertIn("released 1", self.T.release_stale_hold(self.proj, force=True))
+        self.assert_clean_metadata()
+
+    def test_an_ignore_negation_refuses_the_hold(self):  # review F2
+        self.put(".gitignore", "!backlog/drafts/**\n"); self.g("add", ".gitignore"); self.g("commit", "-qm", "neg")
+        before = self.user_changes()
+        with self.assertRaisesRegex(self.T.TronError, r"ignore rule \.gitignore:1"):
+            self.T.hold_drafts(self.proj)
+        self.assertEqual(self.snapshot(), before)
+        self.assert_clean_metadata()
+
+    def test_release_under_another_path_removes_the_block(self):  # review F3
+        self.put(self.MEMO, "memo\n")
+        self.T.hold_drafts(self.proj)
+        moved = self.tmp / "moved"; self.proj.rename(moved); self.proj = moved
+        self.T.release_drafts(self.proj, restore=True)
+        self.assert_clean_metadata()
+
+    def test_block_without_end_line_keeps_state_and_copies(self):  # review F3
+        self.put(self.MEMO, "memo\n")
+        self.T.hold_drafts(self.proj)
+        ex = self.proj / ".git/info/exclude"
+        ex.write_text("".join(l for l in ex.read_text().splitlines(True) if " end " not in l))
+        with self.assertRaisesRegex(self.T.TronError, "no end line"):
+            self.T.release_drafts(self.proj)
+        self.assertTrue((self.proj / ".git/tron-held-drafts.json").exists())
+
+    def test_block_of_a_removed_worktree_goes(self):  # review F4
+        ex = self.proj / ".git/info/exclude"; ex.write_text("mine\n")
+        other = self.tmp / "wt"; self.g("worktree", "add", "-q", str(other), "-b", "w")
+        self.put(self.MEMO, "a\n"); self.put("backlog/drafts/draft-7 - b.md", "b\n", other)
+        self.T.hold_drafts(other)
+        self.assertIsNone(self.T.release_stale_hold(self.proj))  # its state exists: the block stays
+        self.g("worktree", "remove", "--force", str(other))
+        self.assertIn("removed 1 block", self.T.release_stale_hold(self.proj))
+        self.assertEqual(ex.read_text(), "mine\n")
+
+    def test_concurrent_holds_lose_no_exclude_line(self):  # review F5
+        ex = self.proj / ".git/info/exclude"; ex.write_text("mine\n")
+        trees = []
+        for n in range(4):
+            wt = self.tmp / f"wt{n}"; self.g("worktree", "add", "-q", str(wt), "-b", f"w{n}"); trees.append(wt)
+            self.put(f"backlog/drafts/draft-{n + 10} - x.md", "x\n", wt)
+        script = ("import sys, pathlib; sys.path.insert(0, sys.argv[1]); import tron\n"
+                  "for _ in range(5):\n    tron.hold_drafts(pathlib.Path(sys.argv[2]))\n    assert tron.held_drafts(pathlib.Path(sys.argv[2]))['untracked']\n"
+                  "    tron.release_drafts(pathlib.Path(sys.argv[2]), restore=True)\n")
+        procs = [subprocess.Popen([sys.executable, "-B", "-c", script, str(ROOT / "scripts"), str(wt)], stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.PIPE, text=True) for wt in trees]
+        for p in procs:
+            err = p.communicate()[1]; self.assertEqual(p.returncode, 0, err)
+        self.assertEqual(ex.read_text(), "mine\n")
+
+    def test_deleted_intent_to_add_draft_is_held_and_comes_back(self):  # review F8
+        self.put(self.MEMO, "memo\n"); self.g("add", "-N", "--", self.MEMO); (self.proj / self.MEMO).unlink()
+        before = self.snapshot()
+        self.T.hold_drafts(self.proj)
+        self.assertEqual(self.T.tree_dirty(self.proj), [])
+        self.T.release_drafts(self.proj, restore=True)
+        self.assertEqual(self.snapshot(), before)
+        self.assert_clean_metadata()
+
+    def test_revert_of_a_retro_session_leaves_held_drafts(self):  # review F7
+        self.put(self.MEMO, "memo\n")
+        self.T.hold_drafts(self.proj)
+        base = self.T.head(self.proj)
+        self.put("code.txt", "change\n"); self.g("add", "-f", "--", self.MEMO, "code.txt"); self.g("commit", "-qm", "retro: x")
+        refs = self.T.branch_refs(self.proj)
+        g = self.T.retro_gate(self.proj, {}, base, 1, "main", refs)
+        self.assertEqual([f["check"] for f in g["failures"]], ["user_drafts"])
+        self.T.revert_retro(self.proj, base, "retro: revert")
+        self.assertEqual(((self.proj / self.MEMO).read_text(), (self.proj / "code.txt").read_text()), ("memo\n", "base\n"))
 
     def test_session_start_releases_a_stale_hold(self):
         shutil.copytree(ROOT / "scripts", self.proj / "scripts", ignore=shutil.ignore_patterns("__pycache__", "local"))
@@ -3388,6 +3482,18 @@ class HeldDraftsRun(unittest.TestCase):
         self.assertEqual([s["task"] for s in j["sessions"]], ["TASK-1"])  # nothing else was started
         self.assertEqual((self.proj / self.MEMO).read_text(), "memo\n")
         self.assertFalse((self.proj / ".git/tron-held-drafts.json").exists())
+
+    def test_a_run_leaves_the_hold_of_another_host_alone(self):  # review F1
+        import socket
+        state = self.proj / ".git/tron-held-drafts.json"
+        state.write_text(json.dumps({"id": "ab12", "pid": 1, "host": socket.gethostname() + "-other", "tracked": [], "untracked": [self.MEMO],
+                                     "files": {}, "staged": {}}))
+        before = state.read_text()
+        r = self.tron("run", "--milestone", "m-1", "--run-id", "r1")
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertIn("-other", r.stderr)
+        self.assertEqual(state.read_text(), before)
+        self.assertFalse((self.proj / "docs/agent/tron/LOCK").exists())
 
     def test_retro_apply_with_held_drafts_commits_only_its_change(self):
         (self.proj / self.MEMO).unlink(); (self.proj / self.TRACKED).write_text("committed\n")
