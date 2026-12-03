@@ -12,7 +12,7 @@ Default is **quiet**: apply what needs no decision and record it only in the tas
 1. **One line** at the end: from-version, to-version, counts (applied / decisions / problems), commit or "not committed".
 2. **Real decisions:** CONFLICT that touches a project intent, a new module to activate, a CLI change (`backlog` pin, tool versions), a semantic gap (project concept STEM cannot map, e.g. a second end status), and STALE files (see class KEEP).
 3. **Problems:** failed verification, unreachable repo, a hook that fails.
-4. **Push** (never without the user's yes).
+4. **Push:** finished update commits are pushed like any finished commit (`handoff` skill, step 5); the result line says so.
 Never print the class table, file lists or group descriptions unasked. **Detail mode** only when the user asks ("show details", "zeig Details"): print the class table, per-group reasons and the task notes.
 
 **Mandatory vs optional groups:** mandatory = everything that keeps STEM-owned files, hooks, scripts and migrations consistent (CLEAN, clean MERGE, NEW active files, `Migration:` lines, module archives of `off` modules, version): adopt without asking. Optional = new modules (activate?) and anything the project would skip (item goes to `skipped:`): ask, in one message, one line each with a recommendation.
