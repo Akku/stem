@@ -1458,6 +1458,11 @@ def risk_frame(root, risk):
     return None
 
 
+def intent_line(why, effect):
+    """First description paragraph of a task Tron creates (R-LIFECYCLE 1.1)."""
+    return f"Intent: {why} - effect for you: {effect}\n\n"
+
+
 def write_risk_drafts(root, target, risks, journal):
     """A risk finding that names a 'Must come back' frame line becomes a draft task (a question for the user); the others are
     kept for the report only. A risk never triggers a repair."""
@@ -1476,7 +1481,8 @@ def write_risk_drafts(root, target, risks, journal):
         d.mkdir(parents=True, exist_ok=True)
         n = max([int(m.group(1)) for p in d.glob("draft-*") for m in [re.match(r"draft-(\d+)", p.name)] if m] + [0]) + 1
         title = f"Risk found by the evaluator ({target}): " + clip(r.get("scenario", ""), 70).replace("'", "")
-        body = (f"Evaluator risk finding beyond the acceptance criteria (run {journal['run_id']}, {target}). It did not fail the verdict.\n\n"
+        body = (intent_line("let you decide about a risk found beyond the acceptance criteria", "nothing changes until you accept the risk or create a task")
+                + f"Evaluator risk finding beyond the acceptance criteria (run {journal['run_id']}, {target}). It did not fail the verdict.\n\n"
                 f"Location: {r.get('location', '?')}\nScenario: {r.get('scenario', '')}\nFrame (Must come back): {frame}\n\nDecide: accept the risk, or create a task.")
         slug = re.sub(r"[^A-Za-z0-9]+", "-", title)[:60].strip("-")
         (d / f"draft-{n} - {slug}.md").write_text(f"---\nid: DRAFT-{n}\ntitle: '{title}'\nstatus: Draft\nassignee: []\nlabels:\n  - tron-risk\ndependencies: []\n---\n\n"
@@ -1564,6 +1570,7 @@ def split_out_acs(root, parent, ac_texts, title, body, waits_for=()):
     if len(nums) != len({a.strip() for a in ac_texts}) or len(nums) >= len(acs):
         raise TronError(f"{parent}: the split-out ACs do not match the task's ACs, or nothing would stay")
     before = set(files)
+    body = intent_line(f"keep what needs you in {parent} apart, so the rest can be built", "these ACs stay open until you decide") + body
     cmd = ["backlog", "task", "create", clip(title, 90), "-l", SPLIT_OUT_LABELS, "-d", body]
     for a in ac_texts:
         cmd += ["--ac", a.strip()]
@@ -1748,7 +1755,8 @@ def _create_subtasks(root, journal, parent, parent_text, subtasks, milestone, la
     made = []
     for x in subtasks:
         cmd = ["backlog", "task", "create", x["title"].strip().lstrip("-").strip() or "split part", "-m", milestone, "-l", labels,
-               "-d", f"Split off {parent} by the Doctor of run {journal['run_id']}; the parent closes when all its subtasks pass."]
+               "-d", intent_line(f"finish {parent} in smaller steps after the run got stuck on it", f"{parent} counts as done only when all its parts pass")
+               + f"Split off {parent} by the Doctor of run {journal['run_id']}; the parent closes when all its subtasks pass."]
         for a in x["acs"]:
             cmd += ["--ac", a.strip()]
         r = sh(cmd, root)

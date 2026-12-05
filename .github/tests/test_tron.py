@@ -1332,6 +1332,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         sub = (self.proj / "backlog/tasks/task-4 - sub.md").read_text()
         self.assertIn("it works", sub); self.assertIn("milestone: m-1", sub)
         self.assertIn("it also works", (self.proj / "backlog/tasks/task-5 - sub.md").read_text())
+        self.assertRegex(sub, r"Intent: finish TASK-1 .+ - effect for you: .+")  # TASK-558
         self.assertIn("split", [x["step"] for x in t["ladder"]])
 
     def test_doctor_split_that_drops_an_ac_is_refused(self):
@@ -1558,6 +1559,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         self.assertEqual(self.eval_calls(), ["TASK-1"])
         drafts = list((self.proj / "backlog/drafts").glob("draft-*"))
         self.assertEqual(len(drafts), 1); self.assertIn("1 GB input", drafts[0].read_text()); self.assertIn("Frame (Must come back): Data loss", drafts[0].read_text())
+        self.assertRegex(drafts[0].read_text(), r"SECTION:DESCRIPTION:BEGIN -->\nIntent: .+ - effect for you: .+")  # TASK-558
         self.tron("report", "--run-id", self.journal()["run_id"])
         rep = (self.proj / "docs/agent/tron" / f"REPORT-{self.journal()['run_id']}.md").read_text()
         self.assertRegex(rep, r"\n1\. Risk found by the evaluator \(TASK-1\): 1 GB input.* a\) accept the risk b\) create a task for it\. Recommendation: b")
@@ -2742,6 +2744,7 @@ class Check(unittest.TestCase):
         self.assertIn("N1: TASK-1 AC#2 needs an interface decision -> TASK-3", r.stdout); self.assertIn("N2: TASK-2 stays", r.stdout)
         new = (self.proj / "backlog/tasks/task-3 - sub.md").read_text()
         self.assertIn("a player edits only their own character", new); self.assertIn("waiting", new); self.assertNotIn("milestone:", new)
+        self.assertRegex(new, r"Intent: keep what needs you in TASK-1 .+ - effect for you: .+")  # TASK-558
         par = (self.proj / "backlog/tasks/task-1 - x.md").read_text()
         self.assertNotIn("own character", par.split("<!-- AC:END -->")[0])
         sw = (self.proj / "docs/agent/tron/SWEEP-m-9.md").read_text()

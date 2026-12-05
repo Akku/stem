@@ -74,7 +74,7 @@ Create or select the Backlog.md task before implementation unless the repository
 
 The task is the durable unit of intent, status, acceptance, and traceability.
 
-A new task description starts with an `Intent:` line (what the user wants to achieve and why, not only the what) when the title does not already give the why; `size-S` and mechanical tasks may skip it. A task the agent, a retro or Tron creates on its own always has it. The agent uses it for its own decisions, interactive and unattended. Create such tasks as `backlog task create "<title>" -d $'Intent: <purpose>\n\n<details>'`.
+A new task description starts with an `Intent:` line (what the user wants to achieve and why, not only the what) when the title does not already give the why; `size-S` and mechanical tasks may skip it. A task the agent, a retro or Tron creates on its own (e.g. follow-ups 1.7, next tasks `R-ROADMAP`, retro changes, Tron split and risk tasks; not decision drafts or `stem-update` tasks) always has it and ends that same line with `effect for you: <what changes for the user>`. The agent uses it for its own decisions, interactive and unattended. Create such tasks as `backlog task create "<title>" -d $'Intent: <purpose> - effect for you: <effect>\n\n<details>'`.
 
 ### 1.2 Describe the strategy before coding
 
