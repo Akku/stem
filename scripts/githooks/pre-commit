@@ -35,7 +35,7 @@ if [ ${#tasks[@]} -gt 0 ]; then
     echo "Finish the task (check the boxes or move open work into a follow-up task and say so in the notes) or keep it in the active status ($ST_ACTIVE)." >&2
     exit 1
   fi
-  [ -z "$out" ] || echo "$out" | sed 's/^/pre-commit: /' >&2   # notices (exit 0), e.g. missing Intent line
+  [ -z "$out" ] || echo "$out" | sed 's/^/pre-commit: /' >&2   # notices (exit 0)
 fi
 
 # TASK-312/467: read verification evidence from the staged notes section.

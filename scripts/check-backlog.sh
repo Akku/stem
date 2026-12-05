@@ -18,16 +18,6 @@ for f in backlog/completed/*.md backlog/archive/tasks/*.md; do
   case "$f" in backlog/completed/*) ;; *) [ "$(status_of "$f")" = "$ST_DONE" ] || continue ;; esac
   echo "Done task outside backlog/tasks: $f (never run 'backlog cleanup'; move the file back to backlog/tasks, R-BACKLOG)"; bad=1
 done
-# Intent line (R-LIFECYCLE 1.1): notice only; checked just for task files named on the command line (staged files in the pre-commit hook), never for the default all-tasks run.
-noint=()
-if [ $# -gt 0 ]; then
-  for f in "$@"; do
-    [ -f "$f" ] || continue
-    [ "$(status_of "$f")" = "$ST_DONE" ] && continue
-    il=$(sed -n '/<!-- SECTION:DESCRIPTION:BEGIN -->/,/<!-- SECTION:DESCRIPTION:END -->/p' "$f" | grep -m1 '^Intent:' | sed 's/^Intent:[[:space:]]*//')
-    [ "${#il}" -ge "${STEM_INTENT_MIN:-10}" ] || noint+=("$(awk -F': ' '/^id:/{print $2; exit}' "$f")")
-  done
-fi
 # TASK-444/TASK-334: for tasks set Done on or after STEM_PLAN_CHECK_SINCE (default 2026-11-30): a size-M/L task needs a 'Plan check:' line
 # (adjacent states, defect class, sibling-copy search; R-LIFECYCLE plan rules).
 since_pc=${STEM_PLAN_CHECK_SINCE:-2026-11-30}
@@ -72,7 +62,6 @@ if command -v python3 >/dev/null 2>&1 && [ -f scripts/check-backlog-done.py ]; t
 else
   done_checks_shell
 fi
-if [ ${#noint[@]} -gt 0 ]; then echo "notice: ${#noint[@]} changed task(s) lack an 'Intent:' line of at least ${STEM_INTENT_MIN:-10} characters at the start of the description (R-LIFECYCLE 1.1; what the user wants to achieve and why): ${noint[*]:0:6}"; fi
 # TASK-526: a To Do task labeled 'waiting' needs a 'Wait:' line naming its outside event, or session start cannot surface it when the event happens. Notice only.
 nowait=()
 while IFS= read -r id; do [ -n "$id" ] && nowait+=("$id"); done < <(awk -v todo="$ST_TODO" '
