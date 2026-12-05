@@ -17,6 +17,28 @@ PAT = {
     "unit": r"|k|M|%|s|turns",
 }
 
+# TASK-535: allowed form and a valid example per field, shown on refusal (never the rejected value).
+HINT = {
+    "rule": ("R- plus 2-31 upper-case letters, digits or hyphens, the first one a letter", "R-EXAMPLE"),
+    "metric": ("lower-case letters, digits and underscores, starting with a letter, 2-41 characters, no spaces", "cache_read_per_task"),
+    "before": ("a number: optional minus, 1-9 digits, optional point with 1-3 decimals", "12.5"),
+    "after": ("a number: optional minus, 1-9 digits, optional point with 1-3 decimals", "9"),
+    "n": ("a whole number, up to 6 digits", "8"),
+    "models": ("1-5 model ids separated by commas, no spaces; each id 2-31 characters: lower-case letters, digits, dots or hyphens, starting with a letter", "claude-opus-5-5,claude-sonnet-5-5"),
+    "effort": ("one of low, medium, high, xhigh, max", "medium"),
+    "stem_version": ("three dot-separated whole numbers, each 1-3 digits", "2.5.1"),
+    "grade": ("one of G0, G1, G2, G3", "G2"),
+    "unit": ("empty or one of k, M, %, s, turns", "k"),
+}
+
+
+def refusal(bad):
+    lines = ["proof-block: refused, field(s) not matching the allowed pattern (numbers and fixed words only):"]
+    for k in bad:
+        form, ex = HINT[k]
+        lines.append(f"  --{k.replace('_', '-')}: allowed {form}; example: {ex}")
+    return "\n".join(lines)
+
 
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -25,7 +47,7 @@ def main(argv):
     a = vars(ap.parse_args(argv))
     bad = [k for k, p in PAT.items() if a[k] is None or not re.fullmatch(p, a[k])]
     if bad:
-        print("proof-block: refused, field(s) not matching the allowed pattern (numbers and fixed words only): " + ", ".join(bad), file=sys.stderr)
+        print(refusal(bad), file=sys.stderr)
         return 2
     u = a["unit"]
     print("**Proof (numbers only; no project data)**")
