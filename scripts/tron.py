@@ -2953,7 +2953,7 @@ def run_loop(root, tron, args, milestone, jpath, run_id, ctx=None):
 SWEEP_Q = re.compile(r"^\s*-\s*\[(.)\]\s*Q\d+", re.M)
 SWEEP_ID = re.compile(r"[\w.-]+")
 # TASK-367: an AC an unattended run cannot meet (user judgement, real data, interface decision) is split out before the run
-SWEEP_N = re.compile(r"^\s*-\s*\[(.)\]\s*(N\d+)\s*\((TASK-\d+) AC#(\d+)\)\s*(judgement|real data|interface)\b", re.M)
+SWEEP_N = re.compile(r"^\s*-\s*\[(.)\]\s*(N\d+)\s*\((TASK-\d+) AC#(\d+)\)\s*((?i:judgement|real data|interface))\b", re.M)  # TASK-550: kind word in any case
 NEEDS_USER = "## Needs the user"
 NEEDS_KIND = {"judgement": "the user's judgement", "real data": "real data", "interface": "an interface decision"}
 # TASK-395: what each task's ACs need from the run environment (service, tool, data) for E2 evidence; the calling agent checks it in the
@@ -3026,7 +3026,7 @@ def sweep_needs_user(text):
     for i, m in enumerate(ms):
         block = body[m.end():ms[i + 1].start() if i + 1 < len(ms) else len(body)]
         done = m.group(1).lower() == "x" and bool(re.search(r"^\s*(?:[-*]\s*)?Resolved:\s*\S", block, re.M | re.I))
-        out.append((m.group(2), m.group(3), int(m.group(4)), m.group(5), done))
+        out.append((m.group(2), m.group(3), int(m.group(4)), m.group(5).lower(), done))
     return out
 
 
@@ -3146,33 +3146,39 @@ def cmd_sweep(args):
     if (tree_state(root), tree_dirty(root)) != before:
         raise TronError("the planner session changed HEAD, branches or files; nothing written")
     text = entry.pop("_out", "") or ""
+    raw = d / f"sweep-raw-{args.milestone}.md"  # TASK-550: a parse error keeps the paid planner text instead of discarding it
+
+    def parse_error(msg):
+        raw.write_text(text)
+        return TronError(f"{msg}; raw planner output kept in {raw.relative_to(root)} (fix it by hand into {out.relative_to(root)} or rerun)")
     if entry.get("exit_code") or "## Questions" not in text:
-        raise TronError(f"planner session gave no usable sweep (exit {entry.get('exit_code')}); tail: {text[-200:]!r}")
+        raise parse_error(f"planner session gave no usable sweep (exit {entry.get('exit_code')}); tail: {text[-200:]!r}")
     m = re.search(r"^# ", text, re.M)
     body = re.sub(r"\n?```\s*$", "", text[m.start() if m else 0:].rstrip())
     qs = re.search(r"^## Questions\s*$(.*?)(?=^## |\Z)", body, re.M | re.S)
     bad = [l for l in (qs.group(1).splitlines() if qs else []) if re.match(r"\s*[-*]\s*(\[|Q\d)", l) and not SWEEP_Q.match(l)]
     if not qs or bad:
-        raise TronError(f"sweep has no parsable '## Questions' section (lines must be '- [ ] Q<n> ...' or '- none'); bad: {bad[:2]}")
+        raise parse_error(f"sweep has no parsable '## Questions' section (lines must be '- [ ] Q<n> ...' or '- none'); bad: {bad[:2]}")
     nu = re.search(rf"^{NEEDS_USER}\s*$(.*?)(?=^## |\Z)", body, re.M | re.S)
     bad = [l for l in (nu.group(1).splitlines() if nu else []) if re.match(r"\s*[-*]\s*(\[|N\d)", l) and not SWEEP_N.match(l)]
     if bad:
-        raise TronError(f"sweep has malformed '{NEEDS_USER}' lines (must be '- [ ] N<n> (TASK-n AC#k) judgement|real data|interface: ...'); bad: {bad[:2]}")
+        raise parse_error(f"sweep has malformed '{NEEDS_USER}' lines (must be '- [ ] N<n> (TASK-n AC#k) judgement|real data|interface: ...'); bad: {bad[:2]}")
     en = re.search(rf"^{ENV_NEEDS}\s*$(.*?)(?=^## |\Z)", body, re.M | re.S)
     bad = [l for l in (en.group(1).splitlines() if en else []) if re.match(r"\s*[-*]\s*(\[|E\d)", l) and not SWEEP_E.match(l)]
     if bad:
-        raise TronError(f"sweep has malformed '{ENV_NEEDS}' lines (must be '- [ ] E<n> (TASK-n) <need>: ... Check: <command>' or '- none'); bad: {bad[:2]}")
+        raise parse_error(f"sweep has malformed '{ENV_NEEDS}' lines (must be '- [ ] E<n> (TASK-n) <need>: ... Check: <command>' or '- none'); bad: {bad[:2]}")
     pa = re.search(rf"^{PREDECIDED}\s*$(.*?)(?=^## |\Z)", body, re.M | re.S)
     bad = [l for l in (pa.group(1).splitlines() if pa else []) if re.match(r"\s*[-*]\s*\S", l) and not re.match(r"\s*[-*]\s*none\s*$", l)
            and not SWEEP_A.match(l)]
     if bad:
-        raise TronError(f"sweep has malformed '{PREDECIDED}' lines (must be '- A<n> (TASK-n) <decision> (basis: frame: ...)'); bad: {bad[:2]}")
+        raise parse_error(f"sweep has malformed '{PREDECIDED}' lines (must be '- A<n> (TASK-n) <decision> (basis: frame: ...)'); bad: {bad[:2]}")
     up = re.search(rf"^{USAGE_PROBES}\s*$(.*?)(?=^## |\Z)", body, re.M | re.S)
     bad = [l for l in (up.group(1).splitlines() if up else []) if re.match(r"\s*[-*]\s*\S", l) and not re.match(r"\s*[-*]\s*none\s*$", l)
            and not ((m := SWEEP_U.match(l)) and m.group(5) == f"{m.group(2)}#{m.group(3)}")]
     if bad:
-        raise TronError(f"sweep has malformed '{USAGE_PROBES}' lines (must be '- U<n> (TASK-n AC#k) <why> Marker: [probe: TASK-n#k]' "
+        raise parse_error(f"sweep has malformed '{USAGE_PROBES}' lines (must be '- U<n> (TASK-n AC#k) <why> Marker: [probe: TASK-n#k]' "
                         f"with the marker naming that task and AC); bad: {bad[:2]}")
+    raw.unlink(missing_ok=True)
     out.write_text(body + "\n")
     n = sweep_open(body)
     pre = sweep_predecided(body)

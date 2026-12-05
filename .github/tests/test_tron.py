@@ -2877,6 +2877,20 @@ class Check(unittest.TestCase):
         r = self.sweep("# Sweep: m-9\n## Questions\n- none\n## Needs the user\n- [ ] N1 TASK-1: user must like it\n")
         self.assertEqual(r.returncode, 2, r.stdout); self.assertIn("malformed", r.stderr)
 
+    def test_sweep_parse_error_keeps_the_raw_planner_output(self):  # TASK-550 AC#1
+        bad = "# Sweep: m-9\n## Questions\n- none\n## Needs the user\n- [ ] N1 TASK-1: user must like it\n"
+        r = self.sweep(bad)
+        self.assertEqual(r.returncode, 2, r.stdout); self.assertIn("raw planner output kept in docs/agent/tron/sweep-raw-m-9.md", r.stderr)
+        raw = self.proj / "docs/agent/tron/sweep-raw-m-9.md"
+        self.assertIn("N1 TASK-1: user must like it", raw.read_text())
+        self.assertFalse((self.proj / "docs/agent/tron/SWEEP-m-9.md").exists())
+        r = self.sweep("# Sweep: m-9\n## Questions\n- none\n"); self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertFalse(raw.exists())  # a later good sweep removes the stale raw copy
+
+    def test_sweep_needs_user_kind_word_in_any_case(self):  # TASK-550 AC#2
+        r = self.sweep("# Sweep: m-9\n## Questions\n- none\n## Needs the user\n- [ ] N1 (TASK-1 AC#1) Judgement: taste\n")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr); self.assertIn("(TASK-1 AC#1 judgement)", r.stdout)
+
     def test_skill_asks_setup_once_and_budget_with_the_go(self):  # TASK-370
         text = (ROOT / ".claude/skills/tron/SKILL.md").read_text()
         self.assertIn("ONE numbered message", text); self.assertNotIn("one question at a time", text)
