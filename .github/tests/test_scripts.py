@@ -548,6 +548,38 @@ class SandboxRepo(Sandbox):
         run(["git", "add", "-A"], self.repo); return run(["git", "commit", "-qm", msg], self.repo)
 
 
+class DependencyUpdates(Sandbox):  # TASK-551, TASK-552
+    def run_du(self, *a, inst="", lat="", dec=None):
+        env = dict(os.environ, STEM_DEP_INSTALLED=inst, STEM_DEP_LATEST=lat, STEM_DEP_DECISIONS=str(dec or self.tmp / "dec.md"))
+        return subprocess.run([sys.executable, str(SCRIPTS / "dependency-updates.py"), *a], capture_output=True, text=True, env=env, cwd=ROOT)
+
+    def test_declined_version_is_not_proposed_under_another_spelling(self):  # TASK-552
+        for declined_as, offered in (("1.2", "v1.2"), ("1.2", "1.2.0"), ("v1.2.0", "1.2"), ("1.2.0", "1.2")):
+            dec = self.tmp / f"d-{declined_as}-{offered}.md"
+            dec.write_text(f"gh {declined_as} declined 2026-12-01 test\n")
+            r = self.run_du("check", inst="gh=1.0.0", lat=f"gh={offered}", dec=dec)
+            self.assertIn("gh installed=1.0.0", r.stdout); self.assertIn(" declined", [l for l in r.stdout.splitlines() if l.startswith("gh ")][0], (declined_as, offered, r.stdout))
+        r = self.run_du("check", inst="gh=1.0.0", lat="gh=1.3", dec=dec)  # a newer version is still proposed
+        self.assertIn("update", [l for l in r.stdout.splitlines() if l.startswith("gh ")][0])
+
+    def test_decline_does_not_duplicate_spellings(self):
+        dec = self.tmp / "d.md"
+        self.run_du("decline", "gh", "1.2", dec=dec); self.run_du("decline", "gh", "v1.2.0", dec=dec)
+        self.assertEqual(sum(l.startswith("gh ") for l in dec.read_text().splitlines()), 1)
+
+    def test_every_pinned_tool_is_in_the_dependency_list(self):  # TASK-551: pins and DEPS must not drift
+        sys.path.insert(0, str(SCRIPTS))
+        try:
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("depupd", SCRIPTS / "dependency-updates.py"); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+        finally:
+            sys.path.pop(0)
+        self.assertTrue(m.pins())
+        self.assertEqual(sorted(set(m.pins()) - set(m.DEPS)), [], "pinned in scripts/dependencies but missing in DEPS of dependency-updates.py")
+        for name, cmd in m.pins().items():
+            self.assertEqual(m.installed_cmd(name), cmd)  # the pin's check command is the one used
+
+
 class DependencyCheck(SandboxRepo):
     """TASK-487: pinned tool versions; a mismatch prints the exact switch command and changes nothing."""
     def setUp(self):

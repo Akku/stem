@@ -3,7 +3,7 @@
   dependency-updates.py check               one line per dependency: name installed latest status (update|current|declined|unknown)
   dependency-updates.py changelog NAME      release notes of the latest version of NAME (the agent reads them before proposing update or skip)
   dependency-updates.py decline NAME VER [reason...]   record a declined version in docs/agent/dependency-decisions.md
-Declined versions: one line per dependency and version, 'name version declined DATE reason'. Exactly that version is never proposed
+Declined versions: one line per dependency and version, 'name version declined DATE reason'. Exactly that version (v1.2, 1.2 and 1.2.0 are one) is never proposed
 again; a newer one is. Test hooks: STEM_DEP_INSTALLED / STEM_DEP_LATEST ('name=ver,name=ver') replace the commands (no network);
 STEM_DEP_DECISIONS replaces the decisions file path.
 Applying an approved update is a separate step (the project's verify command afterwards)."""
@@ -11,7 +11,7 @@ import datetime, os, pathlib, re, shlex, subprocess, sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 DECISIONS = pathlib.Path(os.environ.get("STEM_DEP_DECISIONS") or ROOT / "docs/agent/dependency-decisions.md")
-VER = re.compile(r"\d+\.\d+(?:\.\d+)?")
+VER = re.compile(r"v?\d+\.\d+(?:\.\d+)?")
 STABLE = "--paginate -q '.[].name'"  # all tag names; latest() picks the highest stable vX.Y.Z
 # The dependency list (one place): name -> (installed-version command, latest-version command, changelog command; {v} = latest version)
 DEPS = {
@@ -51,9 +51,23 @@ def injected(var):
     return None if v is None else dict(p.split("=", 1) for p in v.split(",") if "=" in p)
 
 
+def pins():  # TASK-551: tools pinned in scripts/dependencies -> their installed-version command (the pin file is the source)
+    out = {}
+    f = ROOT / "scripts/dependencies"
+    for line in (f.read_text().splitlines() if f.exists() else []):
+        p = line.split("#")[0].split(None, 2)
+        if len(p) == 3 and ":" not in p[0]:
+            out[p[0]] = p[2].strip()
+    return out
+
+
+def installed_cmd(name):
+    return pins().get(name) or DEPS[name][0]
+
+
 def installed(name):
     inj = injected("STEM_DEP_INSTALLED")
-    return (inj.get(name, "") if inj is not None else version_of(run(DEPS[name][0])))
+    return (inj.get(name, "") if inj is not None else version_of(run(installed_cmd(name))))
 
 
 def latest(name):
@@ -67,18 +81,23 @@ def latest(name):
     return version_of(out)
 
 
+def norm(v):  # TASK-552: 'v1.2', '1.2' and '1.2.0' are the same version
+    return ".".join(str(x) for x in (tuple(int(x) for x in v.lstrip("vV").split(".")) + (0, 0))[:3])
+
+
 def declined():
     out = set()
     if DECISIONS.exists():
         for line in DECISIONS.read_text().splitlines():
             p = line.split()
             if len(p) >= 3 and p[2] == "declined":
-                out.add((p[0], p[1]))
+                if VER.fullmatch(p[1]):
+                    out.add((p[0], norm(p[1])))
     return out
 
 
 def newer(a, b):
-    key = lambda v: (tuple(int(x) for x in v.split(".")) + (0, 0))[:3]
+    key = lambda v: tuple(int(x) for x in norm(v).split("."))
     return key(a) > key(b)
 
 
@@ -87,7 +106,7 @@ def status(name, have, want, dec):
         return "unknown"
     if not newer(want, have):
         return "current"
-    return "declined" if (name, want) in dec else "update"
+    return "declined" if (name, norm(want)) in dec else "update"
 
 
 HEADER = ("# Declined dependency versions (TASK-486). One line per dependency and version: name version declined DATE reason.\n"
@@ -136,7 +155,7 @@ def decline(name, ver, reason):
     if name not in DEPS or not VER.fullmatch(ver):
         print("usage: decline NAME VERSION [reason...] (NAME from the dependency list)", file=sys.stderr)
         return 2
-    if (name, ver) in declined():
+    if (name, norm(ver)) in declined():
         return 0
     ensure_ledger()
     with open(DECISIONS, "a") as f:
