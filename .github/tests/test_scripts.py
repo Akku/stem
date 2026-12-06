@@ -2579,6 +2579,12 @@ class HooksSync(Sandbox):
         self.sync(p)
         self.assertEqual(before, {f: (p / f).stat().st_mtime_ns for f in before})
 
+    def test_dgpt_md_is_not_recreated_when_the_project_has_none(self):  # TASK-565
+        p = self.project(); (p / "dgpt.md").unlink()
+        self.assertEqual(self.sync(p, "--check").returncode, 0)
+        self.assertEqual(self.sync(p).returncode, 0)
+        self.assertFalse((p / "dgpt.md").exists())
+
     def test_dgpt_md_is_generated_from_the_no_hook_lines(self):
         p = self.project(); d = p / "dgpt.md"; d.write_text(d.read_text() + "- hand-edited line\n")
         r = self.sync(p, "--check")

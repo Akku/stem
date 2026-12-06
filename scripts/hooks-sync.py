@@ -2,7 +2,8 @@
 """Write each agent's hook config and docs/agent/HOOKS.md from scripts/hooks/manifest.json (the one source).
 
   scripts/hooks-sync.py           write .claude/settings.json (hooks part), .codex/hooks.json, docs/agent/HOOKS.md and the
-                                  instruction file of each agent without hooks (dgpt.md: head, every guard's no_hook_line, tail)
+                                  instruction file of each agent without hooks (dgpt.md: head, every guard's no_hook_line, tail),
+                                  only where that file already exists: a project without it (skipped adapter) does not get it
   scripts/hooks-sync.py --check   change nothing; exit 1 and name the files that differ from the manifest
   --root DIR                      project folder (default: the folder above scripts/)
 
@@ -102,7 +103,9 @@ def main(argv):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(want, indent=2) + "\n")
     docs = [("docs/agent/HOOKS.md", matrix(manifest))]
-    docs += [(a["instructions"]["file"], instructions(manifest, k)) for k, a in manifest["agents"].items() if a.get("instructions")]
+    # an agent's instruction file is opt-in (TASK-565): a project that deleted or never had it (e.g. dgpt.md) does not get it back
+    docs += [(a["instructions"]["file"], instructions(manifest, k)) for k, a in manifest["agents"].items()
+             if a.get("instructions") and (root / a["instructions"]["file"]).exists()]
     for rel, text in docs:
         doc = root / rel
         if doc.exists() and doc.read_text() == text: continue
