@@ -1930,6 +1930,21 @@ class PreCommit(SandboxRepo):
         self.assertNotEqual(r.returncode, 0); self.assertIn("docs/agent/HOOKS.md", r.stderr)
         self.assertEqual(self.commit("source and generated").returncode, 0)
 
+    def test_git_ignored_generated_hook_file_is_not_drift(self):  # TASK-568
+        for f in (".claude/settings.json", "docs/agent/HOOKS.md", "dgpt.md"):
+            (self.repo / f).parent.mkdir(parents=True, exist_ok=True); shutil.copy(ROOT / f, self.repo / f)
+        (self.repo / ".gitignore").write_text(".codex/\n")
+        run(["git", "config", "core.hooksPath", "scripts/githooks"], self.repo)
+        self.assertEqual(self.commit("init").returncode, 0)
+        m = self.repo / "scripts/hooks/manifest.json"; d = json.loads(m.read_text())
+        d["guards"][0]["script"] += ".renamed"; m.write_text(json.dumps(d, indent=2) + "\n")
+        self.assertEqual(run([sys.executable, "scripts/hooks-sync.py"], self.repo).returncode, 0)  # also writes the ignored .codex/hooks.json
+        r = self.commit("source and generated, .codex ignored")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        # a tracked or unignored generated file that drifts is still caught
+        doc = self.repo / "docs/agent/HOOKS.md"; doc.write_text(doc.read_text() + "hand edit\n")
+        r = self.commit("hand edit"); self.assertNotEqual(r.returncode, 0); self.assertIn("docs/agent/HOOKS.md", r.stderr)
+
     def test_api_key_pattern_needs_a_boundary(self):
         run(["git", "config", "core.hooksPath", "scripts/githooks"], self.repo)
         self.assertEqual(self.commit("init").returncode, 0)

@@ -5,6 +5,7 @@
                                   instruction file of each agent without hooks (dgpt.md: head, every guard's no_hook_line, tail),
                                   only where that file already exists: a project without it (skipped adapter) does not get it
   scripts/hooks-sync.py --check   change nothing; exit 1 and name the files that differ from the manifest
+  scripts/hooks-sync.py --check --skip a,b   leave out these generated files (pre-commit passes the git-ignored ones, TASK-568)
   --root DIR                      project folder (default: the folder above scripts/)
 
 Only hook entries that call a script named in the manifest are owned by STEM. The user's own hooks, permissions and every other
@@ -90,10 +91,11 @@ def instructions(manifest, key):
 def main(argv):
     root = pathlib.Path(argv[argv.index("--root") + 1]) if "--root" in argv else pathlib.Path(__file__).resolve().parent.parent
     check = "--check" in argv
+    skip = set(argv[argv.index("--skip") + 1].split(",")) if "--skip" in argv else set()  # TASK-568: generated files the project git-ignores
     manifest = json.loads((root / "scripts/hooks/manifest.json").read_text())
     drift = []
     for key, a in manifest["agents"].items():
-        if not a.get("file"): continue
+        if not a.get("file") or a["file"] in skip: continue
         path = root / a["file"]
         existing = load(path)
         want = build(existing, manifest, key)
@@ -107,6 +109,7 @@ def main(argv):
     docs += [(a["instructions"]["file"], instructions(manifest, k)) for k, a in manifest["agents"].items()
              if a.get("instructions") and (root / a["instructions"]["file"]).exists()]
     for rel, text in docs:
+        if rel in skip: continue
         doc = root / rel
         if doc.exists() and doc.read_text() == text: continue
         drift.append(rel)

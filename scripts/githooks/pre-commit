@@ -80,7 +80,12 @@ if ! git diff --cached --quiet -- "${gen[@]}" && git ls-files --error-unmatch sc
   tmp=$(mktemp -d)
   git ls-files -z -- scripts "${gen[@]}" | git checkout-index -z --stdin --prefix="$tmp/"
   rc=0
-  out=$(python3 "$tmp/scripts/hooks-sync.py" --check 2>&1) || rc=$?
+  # TASK-568: a generated file the project git-ignores (skipped adapter) is not tracked, so it is not in the staged content: leave it out of the check
+  skip=""
+  for g in "${gen[@]}"; do
+    if ! git ls-files --error-unmatch "$g" >/dev/null 2>&1 && git check-ignore -q -- "$g" 2>/dev/null; then skip="${skip:+$skip,}$g"; fi
+  done
+  out=$(python3 "$tmp/scripts/hooks-sync.py" --check ${skip:+--skip "$skip"} 2>&1) || rc=$?
   rm -rf "$tmp"
   if [ "$rc" != 0 ]; then
     echo "pre-commit: generated hook files do not match their source in the staged content:" >&2
