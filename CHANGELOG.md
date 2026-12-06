@@ -2,7 +2,11 @@
 
 Newest first. Projects read the entries newer than their `STEM_VERSION` (see `stem-update` skill). Each entry: what changed and who benefits; renames and removals get a `Migration:` line (what to rename or delete) that `stem-update` carries out.
 
-## Unreleased
+## 2.6.0
+- **Dependency check: pinned tools and normalized declines (TASK-551, TASK-552):** `scripts/dependency-updates.py` runs the installed-version command of pinned tools, and a declined version is not proposed again under another spelling (`1.2`, `v1.2`, `1.2.0`). Migration: copy `scripts/dependency-updates.py`.
+- **Handoff picks the model tier itself (TASK-555, TASK-556):** the `handoff` skill chooses the newest model of the fitting family, names model, effort and mode, and uses medium effort also for the larger model. Migration: copy `.claude/skills/handoff/SKILL.md` and the matching part of `docs/agent/ADVANCED.md`.
+- **Safer agent notices and unattended update (TASK-562):** `scripts/session-start.sh` skips symlinked files in `.agent-notices/`, and the unattended `stem-update` stages explicit paths only. Migration: copy `scripts/session-start.sh` and `.claude/skills/stem-update/SKILL.md`.
+- **`tron sweep` removes its planner brief afterwards (TASK-563):** no leftover brief file after a sweep. Migration: copy `scripts/tron.py`.
 - **pre-commit ignores git-ignored generated hook files (TASK-568):** a project that skips an adapter and git-ignores its file (e.g. `.codex/`) can commit a STEM update without `--no-verify`; `hooks-sync.py --check` gets `--skip a,b` and `scripts/githooks/pre-commit` passes the ignored, untracked generated files. Migration: copy `scripts/githooks/pre-commit` and `scripts/hooks-sync.py`.
 - **`stem-update-classify.py` next hint names only off or new modules (TASK-569):** after `--apply` the `next: module.py disable ...` line no longer lists active modules. Migration: copy `scripts/stem-update-classify.py`.
 - **pre-commit accepts the spelled-out verify command (TASK-567):** `scripts/run.sh verify bash scripts/verify.sh PASS <log>` in the task notes now counts as verify evidence (any text on the same line between the label and `PASS`; `PASS` without `run.sh` or on another line is still rejected). Migration: none; copy `scripts/githooks/pre-commit`.

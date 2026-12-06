@@ -4,7 +4,7 @@
 
 **An Agile Agentic Coding Process Harness Layer**
 
-**Version 2.5.1** · ![License](https://img.shields.io/badge/license-MIT-green) ![Claude Code](https://img.shields.io/badge/Claude%20Code-tested-green) ![Codex](https://img.shields.io/badge/Codex-tested-green)
+**Version 2.6.0** · ![License](https://img.shields.io/badge/license-MIT-green) ![Claude Code](https://img.shields.io/badge/Claude%20Code-tested-green) ![Codex](https://img.shields.io/badge/Codex-tested-green)
 
 [🇩🇪 Deutsch](README.de.md) · [Why](#why-stem) · [Evolution](#how-stem-evolves) · [For you?](#is-stem-for-you) · [Start](#get-started) · [How-to](#working-with-stem) · [Contents](#contents)
 
