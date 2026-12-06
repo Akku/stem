@@ -2613,11 +2613,18 @@ class Check(unittest.TestCase):
     def test_no_smoke_command(self):
         self.cfg(smoke_cmd=None); self.commit(); self.fails_with("start-and-smoke")
 
-    def sweep(self, text):
+    def sweep(self, text, keep_brief="1"):
         planner = self.tmp / "planner.py"
         planner.write_text("import json, sys\nprint(json.dumps({'session_id': sys.argv[1], 'total_cost_usd': 0.2, 'result': " + json.dumps(text) + "}))\n")
         self.cfg(sweep=True, planner_cmd=[sys.executable, str(planner), "{session_id}", "{prompt}"]); self.commit()
-        return subprocess.run([sys.executable, str(TRON), "sweep", "--milestone", "m-9", "--root", str(self.proj)], capture_output=True, text=True)
+        return subprocess.run([sys.executable, str(TRON), "sweep", "--milestone", "m-9", "--root", str(self.proj)], capture_output=True, text=True,
+                              env=dict(os.environ, STEM_TRON_KEEP_BRIEF=keep_brief))
+
+    def test_sweep_removes_its_brief(self):  # TASK-563
+        ok = "# Sweep: m-9\n## Questions\n- none\n## Draft acceptance scenario\nrun it\n## Too large or not testable\n- none\n"
+        for text in (ok, "garbage"):  # success and a parse error
+            r = self.sweep(text, keep_brief=""); self.assertEqual(r.returncode == 0, text is ok, r.stdout + r.stderr)
+            self.assertFalse((self.proj / "docs/agent/tron/brief-sweep-m-9.md").exists())
 
     def retro(self, text, run="r1", blocked=True):
         (self.proj / "docs/agent/tron").mkdir(parents=True, exist_ok=True)

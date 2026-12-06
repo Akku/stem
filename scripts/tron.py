@@ -3133,6 +3133,16 @@ def sweep_brief(root, milestone):
 
 
 def cmd_sweep(args):
+    """TASK-563: the planner brief is a throwaway input; it is removed afterwards (a leftover untracked file blocks unattended batches).
+    STEM_TRON_KEEP_BRIEF=1 keeps it (tests, debugging)."""
+    try:
+        return _sweep(args)
+    finally:
+        if SWEEP_ID.fullmatch(str(args.milestone)) and not os.environ.get("STEM_TRON_KEEP_BRIEF"):
+            (pathlib.Path(args.root).resolve() / "docs/agent/tron" / f"brief-sweep-{args.milestone}.md").unlink(missing_ok=True)
+
+
+def _sweep(args):
     """Question sweep (doc-12 11.3 A2-1): a fresh planner session lists what a run would have to ask; writes docs/agent/tron/SWEEP-<milestone>.md."""
     root = pathlib.Path(args.root).resolve()
     if not SWEEP_ID.fullmatch(args.milestone):
