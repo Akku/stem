@@ -548,6 +548,59 @@ class SandboxRepo(Sandbox):
         run(["git", "add", "-A"], self.repo); return run(["git", "commit", "-qm", msg], self.repo)
 
 
+class UpdateClassify(Sandbox):  # TASK-564
+    MAN = "---\nname: {n}\npurpose: p\nwhen_useful: w\nversion: 1\nfiles:\n  - scripts/{n}.py\n---\n"
+
+    def put(self, root, rel, text):
+        f = self.tmp / root / rel; f.parent.mkdir(parents=True, exist_ok=True); f.write_text(text)
+
+    def setUp(self):
+        super().setUp()
+        lines = lambda *x: "".join(l + "\n" for l in x)
+        base = lines("a", "b", "c", "d", "e", "f", "g")
+        for r, files in {
+            "old": {"scripts/clean.py": "1\n", "scripts/same.py": "s\n", "scripts/keep.sh": "k\n", "scripts/merge.sh": base,
+                    "scripts/conf.sh": "x\n", "scripts/adopt.sh": "echo Release\n", "scripts/gone.py": "g\n"},
+            "new": {"scripts/clean.py": "2\n", "scripts/same.py": "s\n", "scripts/keep.sh": "k\n", "scripts/merge.sh": base.replace("a\n", "A\n"),
+                    "scripts/conf.sh": "theirs\n", "scripts/adopt.sh": "echo Release, Shodan Housekeeping: *\n", "scripts/newfile.py": "n\n",
+                    "dgpt.md": "d\n", "docs/agent/modules/off/MODULE.md": self.MAN.format(n="off"), "scripts/off.py": "o2\n",
+                    "docs/agent/modules/on/MODULE.md": self.MAN.format(n="on"), "scripts/on.py": "n2\n",
+                    "docs/agent/modules/fresh/MODULE.md": self.MAN.format(n="fresh"), "scripts/fresh.py": "f\n"},
+            "proj": {"scripts/clean.py": "1\n", "scripts/same.py": "s\n", "scripts/keep.sh": "mine\n", "scripts/merge.sh": base.replace("g\n", "G\n"),
+                    "scripts/conf.sh": "mine\n", "scripts/adopt.sh": "echo Release, Shodan Housekeeping:\n", "scripts/gone.py": "g\n",
+                    "scripts/on.py": "n1\n", "docs/agent/modules/off/files/scripts/off.py": "o1\n",
+                    "docs/agent/modules/INDEX.md": "- off: off - p\n- on: on - p\n"}}.items():
+            for rel, text in files.items(): self.put(r, rel, text)
+
+    def run_c(self, *extra):
+        return run([sys.executable, str(SCRIPTS / "stem-update-classify.py"), "--old", str(self.tmp / "old"), "--new", str(self.tmp / "new"),
+                    "--project", str(self.tmp / "proj"), "--json", *extra], self.tmp)
+
+    def classes(self, *extra):
+        r = self.run_c(*extra); return {x["path"]: x["cls"] for x in json.loads(r.stdout)}
+
+    def test_every_class_and_module_awareness(self):
+        c = self.classes()
+        self.assertEqual({k: c[k] for k in ("scripts/clean.py", "scripts/same.py", "scripts/keep.sh", "scripts/merge.sh", "scripts/conf.sh",
+                                             "scripts/adopt.sh", "scripts/newfile.py", "scripts/gone.py", "dgpt.md")},
+                         {"scripts/clean.py": "CLEAN", "scripts/same.py": "SAME", "scripts/keep.sh": "KEEP", "scripts/merge.sh": "MERGED",
+                          "scripts/conf.sh": "CONFLICT", "scripts/adopt.sh": "ADOPTED", "scripts/newfile.py": "NEW", "scripts/gone.py": "REMOVED",
+                          "dgpt.md": "SKIPPED-ADAPTER"})
+        self.assertEqual(c["scripts/off.py"], "ARCHIVE"); self.assertEqual(c["scripts/fresh.py"], "ARCHIVE")  # off and new modules: archive only
+        self.assertEqual(c["scripts/on.py"], "CONFLICT")  # module on: an ordinary file (no base, project has its own copy), not an archive entry
+
+    def test_apply_writes_safe_classes_and_never_activates_off_modules(self):
+        self.run_c("--apply"); p = self.tmp / "proj"
+        self.assertEqual((p / "scripts/clean.py").read_text(), "2\n"); self.assertTrue((p / "scripts/newfile.py").exists())
+        self.assertEqual((p / "scripts/conf.sh").read_text(), "mine\n"); self.assertEqual((p / "scripts/keep.sh").read_text(), "mine\n")
+        self.assertTrue((p / "scripts/gone.py").exists())  # REMOVED waits for the user
+        self.assertIn("Shodan Housekeeping: *", (p / "scripts/adopt.sh").read_text())
+        self.assertIn("A", (p / "scripts/merge.sh").read_text()); self.assertIn("G", (p / "scripts/merge.sh").read_text())
+        for off in ("off", "fresh"):
+            self.assertFalse((p / f"scripts/{off}.py").exists(), off)
+            self.assertTrue((p / f"docs/agent/modules/{off}/files/scripts/{off}.py").exists(), off)
+        self.assertFalse((p / "dgpt.md").exists())
+
 class DependencyUpdates(Sandbox):  # TASK-551, TASK-552
     def run_du(self, *a, inst="", lat="", dec=None):
         env = dict(os.environ, STEM_DEP_INSTALLED=inst, STEM_DEP_LATEST=lat, STEM_DEP_DECISIONS=str(dec or self.tmp / "dec.md"))

@@ -25,6 +25,8 @@ Never print the class table, file lists or group descriptions unasked. **Detail 
 - **STEM-only** (not in projects): `README*`, `START*`, `SETUP.md`, `CONTRIBUTING.md`, `LICENSE`, `CHANGELOG.md`, `.github/`, `docs/assets/`.
 
 ## Three-way merge per file
+**Tool first (TASK-564):** `scripts/stem-update-classify.py --new <clone of the newest tag> --old <checkout of the project's old tag> [--apply]` (old checkout: `git -C <clone> archive <old tag> | tar -x -C <dir>`) classifies every STEM-owned file by the rules below, knows modules (off or new modules only get their archive refreshed, never active files), skips adapter files the project does not have (`dgpt.md`) and takes upstream where it already adopted the project's own change (ADOPTED, listed for a look). Without `--apply` it writes nothing; with it only the safe classes are written; CONFLICT, KEEP, REMOVED and MIXED stay yours. Then `module.py disable` for off modules and `hooks-sync.py`. Use the hand rules below for what it leaves open.
+
 Base = the file in the clone of the project's old version (`git -C <tmp> fetch --depth 1 origin tag <old tag>`, then `git -C <tmp> show <old tag>:<path>` into a scratch file; old tag unknown or missing: fall back to hand comparison and say so). Per STEM-owned or mixed file compare three copies: base (old tag), mine (project), theirs (newest tag). Classify:
 - **SAME:** mine = theirs: nothing to do.
 - **CLEAN:** mine = base (project never changed it): copy theirs.
