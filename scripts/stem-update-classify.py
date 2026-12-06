@@ -155,7 +155,7 @@ def classify(new, old, project):
                 mine = read(project / dest)
                 cls = "SAME" if mine == theirs and theirs is not None else "ARCHIVE"
                 if theirs is None: cls = "REMOVED"
-                rows.append(dict(path=rel, cls=cls, dest=dest, module=mod, note=("module %s (%s)" % (mod, state or "new, not in INDEX"))))
+                rows.append(dict(path=rel, cls=cls, dest=dest, module=mod, state=state, note=("module %s (%s)" % (mod, state or "new, not in INDEX"))))
                 continue
         mine = read(project / rel)
         if theirs is None:
@@ -207,13 +207,13 @@ def main(argv):
     rows = classify(new, pathlib.Path(a.base) if a.base else None, project)
     n = apply(rows, new, project) if a.apply else 0
     if a.json:
-        print(json.dumps([{k: v for k, v in r.items() if k != "merged"} for r in rows], indent=1)); return 0
+        print(json.dumps([{k: v for k, v in r.items() if k not in ("merged", "state")} for r in rows], indent=1)); return 0
     cnt = collections.Counter(r["cls"] for r in rows if r["cls"] != "INFO")
     for r in rows:
         if a.table or r["cls"] in ("CONFLICT", "REMOVED", "INFO", "SKIPPED-ADAPTER", "ADOPTED"):
             print("%-14s %s%s" % (r["cls"], r["path"], "  (" + r["note"] + ")" if r["note"] else ""))
     print("classes: " + ", ".join("%s %d" % kv for kv in sorted(cnt.items())) + ("; applied %d file(s)" % n if a.apply else "; nothing written (use --apply)"))
-    off = sorted({r["module"] for r in rows if r.get("module") and r["cls"] in ("ARCHIVE", "SAME")})
+    off = sorted({r["module"] for r in rows if r.get("module") and r.get("state") != "on" and r["cls"] in ("ARCHIVE", "SAME")})  # TASK-569: an active module needs no disable
     if a.apply and off: print("next: python3 scripts/module.py disable <name> for each off or new module (" + ", ".join(off) + "), then python3 scripts/hooks-sync.py")
     return 1 if cnt.get("CONFLICT") else 0
 

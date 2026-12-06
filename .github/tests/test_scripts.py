@@ -601,6 +601,15 @@ class UpdateClassify(Sandbox):  # TASK-564
             self.assertTrue((p / f"docs/agent/modules/{off}/files/scripts/{off}.py").exists(), off)
         self.assertFalse((p / "dgpt.md").exists())
 
+    def test_next_hint_names_only_off_or_new_modules(self):  # TASK-569
+        self.put("new", "docs/agent/modules/on/files/scripts/on.py", "n2\n")  # archived file of an active module in the new version
+        r2 = run([sys.executable, str(SCRIPTS / "stem-update-classify.py"), "--base", str(self.tmp / "old"), "--theirs", str(self.tmp / "new"),
+                    "--project", str(self.tmp / "proj"), "--apply"], self.tmp)
+        nxt = [l for l in r2.stdout.splitlines() if l.startswith("next:")]
+        self.assertEqual(len(nxt), 1, r2.stdout)
+        self.assertIn("fresh", nxt[0]); self.assertNotIn(" on", nxt[0].split("(")[1])  # new module named, active module "on" not
+        self.assertIn("off", nxt[0].split("(")[1])
+
 class DependencyUpdates(Sandbox):  # TASK-551, TASK-552
     def run_du(self, *a, inst="", lat="", dec=None):
         env = dict(os.environ, STEM_DEP_INSTALLED=inst, STEM_DEP_LATEST=lat, STEM_DEP_DECISIONS=str(dec or self.tmp / "dec.md"))
