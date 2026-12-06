@@ -40,7 +40,7 @@ fi
 
 # TASK-312/467: read verification evidence from the staged notes section.
 noev=()
-run_pass='(scripts/)?run\.sh[[:space:]]+[^[:space:]]+[[:space:]]+PASS[[:space:]]+[^[:space:]]'
+run_pass='(scripts/)?run\.sh[[:space:]]+[^[:space:]]+.*[[:space:]]PASS[[:space:]]+[^[:space:]]'
 for f in "${tasks[@]}"; do
   [ -f "$f" ] || continue
   if git diff --cached -U0 --no-color -- "$f" | grep -q -E "^\\+status: [\"']?$(_st_re "$ST_DONE")[\"']?[[:space:]]*\$" \

@@ -573,7 +573,7 @@ class UpdateClassify(Sandbox):  # TASK-564
             for rel, text in files.items(): self.put(r, rel, text)
 
     def run_c(self, *extra):
-        return run([sys.executable, str(SCRIPTS / "stem-update-classify.py"), "--old", str(self.tmp / "old"), "--new", str(self.tmp / "new"),
+        return run([sys.executable, str(SCRIPTS / "stem-update-classify.py"), "--base", str(self.tmp / "old"), "--theirs", str(self.tmp / "new"),
                     "--project", str(self.tmp / "proj"), "--json", *extra], self.tmp)
 
     def classes(self, *extra):

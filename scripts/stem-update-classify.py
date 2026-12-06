@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Per-file classifier for the stem-update skill (TASK-564): three-way compare, module aware, optional apply.
 
-  scripts/stem-update-classify.py --new DIR [--old DIR] [--project DIR] [--apply] [--table] [--json]
+  scripts/stem-update-classify.py --theirs DIR [--base DIR] [--project DIR] [--apply] [--table] [--json]
 
-  --new DIR      clone (or checkout) of the newest STEM release tag ("theirs")
-  --old DIR      checkout of the project's current STEM version ("base"); without it nothing can be told apart from a local change
+  --theirs DIR      clone (or checkout) of the newest STEM release tag ("theirs")
+  --base DIR      checkout of the project's current STEM version ("base"); without it nothing can be told apart from a local change
   --project DIR  the project (default: the folder above scripts/)
   --apply        write the safe classes (CLEAN, NEW, TAKE-THEIRS, MERGED, ARCHIVE); CONFLICT, KEEP and REMOVED are never touched
   --table        print every file (default: counts plus the lines that need a look)
@@ -199,12 +199,12 @@ def apply(rows, new, project):
 
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--new", required=True); ap.add_argument("--old")
+    ap.add_argument("--theirs", required=True); ap.add_argument("--base")
     ap.add_argument("--project", default=str(pathlib.Path(__file__).resolve().parent.parent))
     ap.add_argument("--apply", action="store_true"); ap.add_argument("--table", action="store_true"); ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
-    new, project = pathlib.Path(a.new), pathlib.Path(a.project)
-    rows = classify(new, pathlib.Path(a.old) if a.old else None, project)
+    new, project = pathlib.Path(a.theirs), pathlib.Path(a.project)
+    rows = classify(new, pathlib.Path(a.base) if a.base else None, project)
     n = apply(rows, new, project) if a.apply else 0
     if a.json:
         print(json.dumps([{k: v for k, v in r.items() if k != "merged"} for r in rows], indent=1)); return 0
