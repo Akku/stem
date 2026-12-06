@@ -3,7 +3,7 @@
 **Setup status:** TODO  <!-- SETUP.md sets this to DONE and deletes itself -->
 If TODO: follow `SETUP.md` first (when the user asks to set up; otherwise ask once).
 
-**Language:** talk to the user in the user's language; keep instruction files and task/rule text in English.
+**Language:** talk to the user in the user's language; write task and doc titles, descriptions and acceptance criteria in the user's language too (the user reads the backlog). Keep instruction files, rule text, implementation notes and evidence lines in English.
 
 **AC profile:** TODO  <!-- retro topic `ac-profile` sets light|standard|strict (docs/agent/AC_PROFILES.md); new tasks follow it, until then every AC must be checkable -->
 

@@ -2468,6 +2468,11 @@ class StemConfig(Sandbox):
         d = json.loads(prompt); d["hook_event_name"] = "PostToolUse"
         self.assertEqual(run([sys.executable, "scripts/context-check.py"], p, {"TMPDIR": str(self.tmp / "tmp-pt")}, stdin=json.dumps(d)).stdout, "")
 
+    def test_setup_writes_the_backlog_in_the_users_language_without_asking(self):
+        s = (ROOT / "SETUP.md").read_text()
+        self.assertNotIn("Backlog language", s); self.assertNotIn("Default: no (English)", s)
+        self.assertIn("(the user reads the backlog)", (ROOT / "AGENTS.md").read_text())
+
     def test_setup_does_not_tell_the_agent_to_edit_hook_files(self):
         s = (ROOT / "SETUP.md").read_text()
         self.assertNotIn("hook entry and `scripts/context-check.py`", s); self.assertIn("docs/agent/stem-config.json", s)

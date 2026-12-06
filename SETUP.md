@@ -12,11 +12,10 @@ The ZIP route sometimes loses hidden folders (names starting with a dot are hidd
 ## 1. Understand STEM (≈2 min, do not read everything)
 Read only `AGENTS.md`. Other files are loaded on demand by rule ID. Skills live in `.claude/skills/*/SKILL.md`; Claude Code reads that folder, Codex via the symlink `.agents/skills`, DeutschlandGPT Code via `.deutschlandgpt/skills` (its instruction file `dgpt.md` points to `AGENTS.md`), others read the file directly.
 
-## 1a. Core questions (ask first; one message, only these three)
-Setup asks only three things, together in one short message, each with a recommended default; unanswered or unsure means the default:
+## 1a. Core questions (ask first; one message, only these two)
+Setup asks only two things, together in one short message, each with a recommended default; unanswered or unsure means the default:
 1. **Project goal** in 3-5 sentences (what, for whom, what "done" looks like). Technical or expert profile: add "name technical constraints if you have any (language, framework, hosting)"; non-technical: do not mention technology.
 2. **How the agent writes to you:** **1** Expert (compact), **2** Technical (default, recommended), **3** Non-technical (plain language). Never recommend 1 or 3 on your own judgment.
-3. **Backlog language:** read the backlog yourself in a web page in your language? Default: no (English). Recommend yes only if the user wants to follow progress.
 
 Everything else gets a default and is changed only when the user asks (tell the user in one sentence at the end of step 8): size **medium**, **Tron off** (and with it no sandbox offer), all agent adapters kept, no GitHub repository, confidential inputs folder `inputs/` (only if the user mentions confidential files), **no glossary**, model asked only if unknown (never guess from a product name), stack chosen by you from the goal (one sentence with the reason; a constraint the user named wins). **Size large** (user says so or the goal clearly needs it): offer the glossary and architecture map in one question; large also turns the design interview and vision on in full depth.
 
@@ -29,12 +28,7 @@ Apply the profile: replace the whole `Communication` block in `AGENTS.md` (the t
 Record the profile under `Project setup` in `docs/agent/NEXT_RETRO.md`. Later change: the user tells the agent, which rewrites the block (and the `outputStyle` entry). Step 3 keeps assuming a non-technical user for installs, whatever the profile.
 
 
-Apply the language: Then replace the `**Language:**` line in `AGENTS.md`:
-
-1. No: leave the line as it is.
-2. Yes: `**Language:** talk to the user in the user's language; write task and doc titles, descriptions and acceptance criteria in the user's language too (the user reads the backlog). Keep instruction files, rule text, implementation notes and evidence lines in English.`
-
-Record the answer under `Project setup` in `docs/agent/NEXT_RETRO.md`. If yes, remember step 8 item 5 (web view and optional autostart). Later change: the user tells the agent, which rewrites the line.
+Language (no question; the user's language is the default): the template `**Language:**` line in `AGENTS.md` already reads `**Language:** talk to the user in the user's language; write task and doc titles, descriptions and acceptance criteria in the user's language too (the user reads the backlog). Keep instruction files, rule text, implementation notes and evidence lines in English.` Keep it; the user's language is the one of their messages. Record it under `Project setup` in `docs/agent/NEXT_RETRO.md`. Later change (e.g. back to English backlog entries): the user tells the agent, which rewrites the line.
 
 
 ## 1b. Modules (defaults, no questions)
@@ -105,7 +99,7 @@ Finish all project files first, then commit once, so the setup commit is the com
 2. Set `Setup status:` in `AGENTS.md` to `DONE` and delete the line `If TODO: follow ...` and the HTML comment after it; delete `SETUP.md` (its description would otherwise cost context in every session).
 3. Commit "Set up agentic harness"; `git status` must be clean afterwards. Optionally push if the user agreed to a remote.
 4. Tell the user what exists, the milestones, which commands to use and which task comes first (~12 lines with a one-line explanation per item). Mention that the first retro (after the first milestone) revisits the way of working, including how much the agent explains and whether links and explanations were helpful.
-5. Only if the user wants to read the backlog (step 1a): pick a free port (default 6420), add the start command `backlog browser -p <port>` (opens `http://127.0.0.1:<port>`, this computer only; stop with Ctrl+C) to the project README before the commit, then open the web view with the user and show where tasks are. Then offer autostart (ask, change nothing before the yes, say how to undo it, record the result in the README):
+5. Only if the user asks to read the backlog in a web page: pick a free port (default 6420), add the start command `backlog browser -p <port>` (opens `http://127.0.0.1:<port>`, this computer only; stop with Ctrl+C) to the project README before the commit, then open the web view with the user and show where tasks are. Then offer autostart (ask, change nothing before the yes, say how to undo it, record the result in the README):
    - macOS: a launchd user agent `~/Library/LaunchAgents/<project>.backlog.plist` (outside the project folder) that runs `backlog browser --no-open --non-interactive -p <port>` in the project folder at login. Undo: `launchctl bootout gui/$(id -u) <plist>`, delete the file.
    - Windows: a `SessionStart` hook in the project `.claude/settings.json` that starts the same command in the background unless the port already answers (Claude Code only; untested). Undo: delete the hook entry.
    - Other systems or "no": README start command only.
