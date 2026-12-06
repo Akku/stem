@@ -1118,6 +1118,13 @@ class SessionStart(SandboxRepo):
         self.assertNotIn("not a notice", out)
         self.assertTrue(a.exists() and b.exists())
 
+    def test_agent_notices_skip_symlinks(self):
+        (self.repo / "outside.txt").write_text("private file content\n")
+        d = self.repo / ".agent-notices"; d.mkdir(exist_ok=True)
+        (d / "link.md").symlink_to(self.repo / "outside.txt")
+        out = self.start()
+        self.assertNotIn("private file content", out); self.assertNotIn("agent notices", out)
+
     def test_agent_notices_absent_or_empty_folder_prints_nothing(self):
         self.assertNotIn("agent notices", self.start())
         (self.repo / ".agent-notices").mkdir()
