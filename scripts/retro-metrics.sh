@@ -75,6 +75,10 @@ commit_stats() {  # $1 = repo path, $2 = label
 commit_stats . "this repo"
 meta=$(git log --since="$sincefull" --format=%s | grep -ciE '^handoff|handoff|sync|retro|release|stem-update|process' || true)
 echo "meta share of commits: $meta of $commits ($([ "$commits" -gt 0 ] && echo $((100*meta/commits)) || echo 0) %; method: subject mentions handoff, sync, retro, release, stem-update or process; the rest counts as product value; keyword-based, an indication)"
+if [ -n "$py" ] && [ -f scripts/retro-meta-split.py ]; then   # TASK-571: split by repository (harness/product), release and task size; baseline before the TASK-505 cuts: 39 % meta, 50 turns/task
+  $py scripts/retro-meta-split.py . "this repo" "$sincefull"
+  for r in ${repos[@]+"${repos[@]}"}; do $py scripts/retro-meta-split.py "$r" "$(basename "$r")" "$sincefull"; done
+fi
 # Retro skill size (loaded when a retro runs) and growth since the start date.
 rs=.claude/skills/retro/SKILL.md
 if [ -f "$rs" ]; then

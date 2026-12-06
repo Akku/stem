@@ -774,6 +774,16 @@ class RetroMetrics(SandboxRepo):
         out = run(["bash", "scripts/retro-metrics.sh", "2000-01-01"], self.repo, self.env).stdout
         self.assertRegex(out, r"escaped defects[^\n]*: 1 \(3 tasks affected")
 
+    def test_meta_share_split_by_kind_and_size(self):  # TASK-571
+        self.task(1, extra=""); self.task(2)
+        (self.repo / "backlog/tasks/task-1 - T1.md").write_text("---\nid: TASK-1\nstatus: Done\nlabels: [size-S]\n---\n")
+        for i, m in enumerate(("TASK-1: feature", "TASK-1: sync mirror", "Release 1.0.0", "TASK-2: other")):
+            (self.repo / "f.txt").write_text(f"{i}\n"); self.commit(m)
+        out = run(["bash", "scripts/retro-metrics.sh", "2000-01-01"], self.repo, self.env).stdout
+        self.assertRegex(out, r"meta split of \d+ commits: release 1 \(\d+ %\), meta 1 ")
+        self.assertRegex(out, r"size S: 1 tasks, 2\.0 commits/task, meta share 50 %")
+        self.assertRegex(out, r"size unsized: 1 tasks, 1\.0 commits/task, meta share 0 %")
+
     def test_counts_tasks_and_untracked_commits(self):
         self.task(1); self.task(2, status="To Do"); self.commit("TASK-1 done")
         (self.repo / "x.txt").write_text("x"); self.commit("quick fix without id")
