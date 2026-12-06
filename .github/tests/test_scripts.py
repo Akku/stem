@@ -1103,6 +1103,33 @@ class SessionStart(SandboxRepo):
         self.assertLess(len(second), len(first))
         self.assertEqual(sum("due (offered earlier today" in l for l in second.splitlines()), 1)
 
+    def notice(self, name, text):
+        d = self.repo / ".agent-notices"; d.mkdir(exist_ok=True)
+        (d / name).write_text(text); return d / name
+
+    def test_agent_notices_printed_and_left_for_the_agent(self):
+        a = self.notice("tool run.md", "# Nightly run\n- 2 commits\n")
+        b = self.notice("b.md", "".join(f"line {i}\n" for i in range(1, 62)))
+        self.notice("data.json", "not a notice")
+        out = self.start()
+        self.assertIn("## agent notices", out); self.assertIn("then delete the file", out)
+        self.assertIn("--- .agent-notices/tool run.md\n# Nightly run\n- 2 commits", out)
+        self.assertIn("line 60\n(cut after 60 lines", out); self.assertNotIn("line 61", out)
+        self.assertNotIn("not a notice", out)
+        self.assertTrue(a.exists() and b.exists())
+
+    def test_agent_notices_absent_or_empty_folder_prints_nothing(self):
+        self.assertNotIn("agent notices", self.start())
+        (self.repo / ".agent-notices").mkdir()
+        self.assertNotIn("agent notices", self.start())
+
+    def test_agent_notices_stay_for_the_user_in_tron(self):
+        f = self.notice("a.md", "secret-free note\n")
+        for env in ({"STEM_TRON": "1"}, {"STEM_TRON": "1", "STEM_TRON_ROLE": "evaluator"}):
+            out = self.start(env)
+            self.assertNotIn("agent notices", out); self.assertNotIn("secret-free note", out)
+        self.assertTrue(f.exists())
+
     def lag_start(self, local, remote):
         (self.repo / "STEM_VERSION").write_text(f"version: {local}\nrepo: https://github.com/example/stem\n"); self.commit("init")
         pwd = run(["bash", "-c", 'printf %s "$PWD" | cksum | cut -d" " -f1'], self.repo).stdout.strip()

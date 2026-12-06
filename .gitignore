@@ -4,6 +4,8 @@ __pycache__/
 .agent-logs/
 .claude/settings.local.json
 .claude/start-context-known.local.json
+# notices from tools outside a session (R-STATE); never committed
+.agent-notices/
 .env
 .env.*
 !.env.example
