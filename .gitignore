@@ -6,6 +6,8 @@ __pycache__/
 .claude/start-context-known.local.json
 # notices from tools outside a session (R-STATE); never committed
 .agent-notices/
+# decision list of the last unattended stem-update run
+docs/agent/stem-update-result.json
 .env
 .env.*
 !.env.example
