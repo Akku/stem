@@ -7,7 +7,7 @@ Declined versions: one line per dependency and version, 'name version declined D
 again; a newer one is. Test hooks: STEM_DEP_INSTALLED / STEM_DEP_LATEST ('name=ver,name=ver') replace the commands (no network);
 STEM_DEP_DECISIONS replaces the decisions file path.
 Applying an approved update is a separate step (the project's verify command afterwards)."""
-import datetime, os, pathlib, re, shlex, subprocess, sys
+import datetime, os, pathlib, re, subprocess, sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 DECISIONS = pathlib.Path(os.environ.get("STEM_DEP_DECISIONS") or ROOT / "docs/agent/dependency-decisions.md")
@@ -24,13 +24,6 @@ DEPS = {
     "python3": ("python3 --version", "gh api repos/python/cpython/tags?per_page=100 " + STABLE,
                 "echo 'https://docs.python.org/3/whatsnew/ (release notes: https://www.python.org/downloads/release/python-{vc}/)'"),
 }
-
-
-def fire(cmd):  # usage probe (docs/agent/PROBES.md); never fails the caller, silent in tests and Tron runs
-    try:
-        subprocess.run(shlex.split(cmd), cwd=ROOT, capture_output=True, timeout=10)
-    except Exception:
-        pass
 
 
 def run(cmd):
@@ -121,7 +114,6 @@ def ensure_ledger():  # the ledger exists (header only) from the first use on, n
 
 def check():
     ensure_ledger()
-    fire("python3 scripts/probe.py fire TASK-486#1 --at scripts/dependency-updates.py:check")
     dec = declined()
     for name in DEPS:
         have, want = installed(name), latest(name)
@@ -138,7 +130,6 @@ def changelog(name):
     if name not in DEPS:
         print(f"unknown dependency {name}", file=sys.stderr)
         return 2
-    fire("python3 scripts/probe.py fire TASK-486#2 --at scripts/dependency-updates.py:changelog")
     want = latest(name)
     if not want:
         print(f"latest version of {name} unknown (offline?)")
