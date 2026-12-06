@@ -610,6 +610,14 @@ class UpdateClassify(Sandbox):  # TASK-564
         self.assertIn("fresh", nxt[0]); self.assertNotIn(" on", nxt[0].split("(")[1])  # new module named, active module "on" not
         self.assertIn("off", nxt[0].split("(")[1])
 
+    def test_gitignore_is_a_line_union_not_a_hand_merge(self):  # TASK-570
+        self.put("old", ".gitignore", "a\n"); self.put("new", ".gitignore", "a\n# keep notices out\n.notices/\n.logs/\nb\n")
+        self.put("proj", ".gitignore", "a\n.logs/\nmine/\n")
+        self.assertEqual(self.classes()[".gitignore"], "MERGED")
+        self.run_c("--apply")
+        self.assertEqual((self.tmp / "proj/.gitignore").read_text(), "a\n.logs/\nmine/\n# keep notices out\n.notices/\nb\n")
+        self.assertEqual(self.classes()[".gitignore"], "SAME")  # second run: nothing left to add
+
 class DependencyUpdates(Sandbox):  # TASK-551, TASK-552
     def run_du(self, *a, inst="", lat="", dec=None):
         env = dict(os.environ, STEM_DEP_INSTALLED=inst, STEM_DEP_LATEST=lat, STEM_DEP_DECISIONS=str(dec or self.tmp / "dec.md"))

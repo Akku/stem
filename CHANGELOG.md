@@ -2,6 +2,9 @@
 
 Newest first. Projects read the entries newer than their `STEM_VERSION` (see `stem-update` skill). Each entry: what changed and who benefits; renames and removals get a `Migration:` line (what to rename or delete) that `stem-update` carries out.
 
+## Unreleased
+- **`stem-update-classify.py` merges `.gitignore` by line union (TASK-570):** STEM lines the project lacks are appended, project lines stay, so a mixed `.gitignore` no longer needs a hand merge. Migration: none; copy `scripts/stem-update-classify.py`.
+
 ## 2.6.0
 - **Dependency check: pinned tools and normalized declines (TASK-551, TASK-552):** `scripts/dependency-updates.py` runs the installed-version command of pinned tools, and a declined version is not proposed again under another spelling (`1.2`, `v1.2`, `1.2.0`). Migration: copy `scripts/dependency-updates.py`.
 - **Handoff picks the model tier itself (TASK-555, TASK-556):** the `handoff` skill chooses the newest model of the fitting family, names model, effort and mode, and uses medium effort also for the larger model. Migration: copy `.claude/skills/handoff/SKILL.md` and the matching part of `docs/agent/ADVANCED.md`.

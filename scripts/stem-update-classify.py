@@ -174,12 +174,30 @@ def classify(new, old, project):
             if auto is not None: rows.append(dict(path=rel, cls="ADOPTED", note=dnote + "%d hunk(s): the project's words are all in upstream; theirs taken, look at the diff" % n, merged=auto)); continue
         rows.append(dict(path=rel, cls="MERGED" if n == 0 else "CONFLICT", note=dnote + ("" if n == 0 else "%d conflict(s)" % n), merged=merged if n == 0 else None))
     for rel in sorted(MIXED):
-        if (new / rel).exists(): rows.append(dict(path=rel, cls="MIXED", note="merge by hand; project specifics stay"))
+        if not (new / rel).exists(): continue
+        if rel == ".gitignore" and (project / rel).exists():  # TASK-570: only ever additive, so a line union needs no hand merge
+            merged = union_lines((project / rel).read_bytes(), (new / rel).read_bytes())
+            rows.append(dict(path=rel, cls="SAME" if merged == (project / rel).read_bytes() else "MERGED", note="line union: missing STEM lines appended, project lines untouched", merged=merged)); continue
+        rows.append(dict(path=rel, cls="MIXED", note="merge by hand; project specifics stay"))
     for rel in sorted(SYMLINKS):
         if (new / rel).is_symlink() or (project / rel).is_symlink() or (project / rel).exists():
             rows.append(dict(path=rel, cls="SYMLINK", note="recreate as a link, never copy files into it"))
     rows.append(dict(path="(modules)", cls="INFO", note="; ".join("%s=%s" % (n, st.get(n, "new")) for n in mod_names)))
     return rows
+
+
+def union_lines(mine, theirs):
+    """TASK-570: append the upstream .gitignore lines the project lacks (a comment line only together with the pattern it heads); never touch project lines."""
+    have = {l.strip() for l in mine.decode().splitlines()}
+    out, pending = [], []
+    for l in theirs.decode().splitlines():
+        t = l.strip()
+        if t.startswith("#"): pending.append(l); continue
+        if t and t not in have: out += pending + [l]; have.add(t)
+        pending = []
+    text = mine.decode()
+    if not out: return mine
+    return (text + ("" if text.endswith("\n") or not text else "\n") + "\n".join(out) + "\n").encode()
 
 
 def apply(rows, new, project):
