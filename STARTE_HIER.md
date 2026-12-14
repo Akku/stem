@@ -18,6 +18,8 @@ STEM ist ein Startpunkt für agentische Entwicklung mit Git und Backlog.md. Du g
 5. **Beantworte die Rückfragen** (Technologie, welche Agenten du nutzt, GitHub ja/nein). Der Agent prüft, welche Werkzeuge fehlen (Git, Node.js, Backlog.md), und installiert sie für dich; du genehmigst jeden Schritt in der App (lehnst du ab, gibt er dir stattdessen eine Anleitung). Der Installer fragt eventuell nach deinem Computer-Passwort. Fragt ein Installer nach deinem Computer-Passwort, gib es selbst dort ein, niemals im Chat. Unter Windows brauchen die Hilfsskripte Git für Windows (enthält *Git Bash*); der Agent führt dich dabei.
 6. **Am Ende** fasst der Agent zusammen, was angelegt wurde und welcher Task zuerst kommt. Sag ihm, dass er starten soll.
 
+**Codex:** Die Freigabe des Ordners allein aktiviert die automatischen Prüfungen noch nicht. Öffne im Projektordner ein Terminal, starte `codex` und gib `/hooks` ein. Prüfe die Befehle vor der Freigabe. Ohne Freigabe kann der Agent Projektstand und Kontext weiterhin manuell prüfen.
+
 **Sicherheitshinweis:** Lade STEM nur aus dem offiziellen Repository (Link oben). Es enthält einen kleinen Start-Hook (`scripts/session-start.sh`, eingerichtet in `.claude/settings.json` für Claude Code und in `.codex/hooks.json` für Codex); lies die Vertrauensabfrage deiner App, wenn sie fragt, ob du dem Ordner oder den Hooks vertraust. Lehnst du ab, läuft der Hook nicht; der Agent holt sich den Stand dann zu Beginn selbst. STEM verhindert, dass `.env`-Dateien und gängige API-Token-Formate committet werden (keine Garantie für andere Formate), aber füge nie Passwörter in den Chat ein.
 
 ## Für technisch Versierte: über GitHub

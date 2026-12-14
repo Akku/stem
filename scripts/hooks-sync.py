@@ -9,8 +9,7 @@
   --root DIR                      project folder (default: the folder above scripts/)
 
 Only hook entries that call a script named in the manifest are owned by STEM. The user's own hooks, permissions and every other
-setting stay as they are. A file is rewritten only when its content differs: Codex binds hook trust to the file's hash, so an
-unchanged file keeps its trust and a changed one must be reviewed again in Codex (/hooks)."""
+setting stay as they are. A file is rewritten only when its content differs: Codex requires review of new or changed hook definitions (/hooks)."""
 import json, pathlib, re, sys
 
 TEMPLATES = {
@@ -72,12 +71,12 @@ def matrix(manifest):
     lines += ["", "## Evidence per agent", ""] + ["- **%s:** %s." % (a["name"], a["evidence"]) for a in agents.values()]
     lines += ["", "## Project choices", "",
               "A project switches a guard off in `docs/agent/stem-config.json`, which the scripts read at run time: `{\"context_warning\": false}`, `{\"large_read_warning\": false}`, `{\"deny_guard\": false}`. "
-              "The hook entries stay as shipped. Never edit `.claude/settings.json` hooks or `.codex/hooks.json` for such a choice: Codex binds its trust to the file's hash and may block the edit.", ""]
+              "The hook entries stay as shipped. Never edit `.claude/settings.json` hooks or `.codex/hooks.json` for such a choice: Codex requires review of new or changed hook definitions.", ""]
     lines += ["## Changing the wiring", "",
               "1. Edit `scripts/hooks/manifest.json` (new agent: a key under `agents`, a command template in `scripts/hooks-sync.py`, a `wiring` entry per guard).",
               "2. Run `python3 scripts/hooks-sync.py`; `--check` must then pass.",
               "3. Run the session-start and hook item of the port-check checklist (`docs/agent/PORT_CHECK.md`, C1) in that agent and record the result under `evidence`.",
-              "4. STEM itself: CHANGELOG entry with a `Migration:` line; a changed `.codex/hooks.json` makes Codex ask for trust again.", ""]
+              "4. STEM itself: CHANGELOG entry with a `Migration:` line; review new or changed definitions in the Codex CLI with `/hooks`.", ""]
     return "\n".join(lines)
 
 

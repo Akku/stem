@@ -107,10 +107,61 @@ class ContextCheck(Sandbox):
         r = run([sys.executable, str(SCRIPTS / "context-check.py")], self.tmp, {"TMPDIR": str(self.tmp)}, stdin=json.dumps({"hook_event_name": "PostToolUse", "transcript_path": str(self.tmp / "none.jsonl"), "session_id": "q"}))
         self.assertEqual((r.returncode, r.stdout), (0, ""))
 
-    def test_claude_wires_context_check_after_tool_calls_codex_does_not(self):
+    def test_post_tool_context_wiring(self):
         c = json.loads((ROOT / ".claude/settings.json").read_text())["hooks"]; x = json.loads((ROOT / ".codex/hooks.json").read_text())["hooks"]
         self.assertTrue(any("context-check.py" in h["command"] for e in c["PostToolUse"] for h in e["hooks"]))
-        self.assertNotIn("PostToolUse", x)
+        self.assertEqual(len(x["PostToolUse"]), 1)
+        group = x["PostToolUse"][0]
+        self.assertEqual(group["matcher"], "^(Bash|apply_patch)$")
+        self.assertIn("context-check.py", group["hooks"][0]["command"])
+
+    def test_old_warning_marker_survives_update(self):
+        old = self.tmp / "agent-logs" / "ctx-live"
+        old.parent.mkdir(exist_ok=True)
+        old.write_text("1")
+        log = self.tmp / "live.jsonl"
+        def hook(n):
+            write_jsonl(log, [assistant("claude-sonnet-5-5", 10000), assistant("claude-sonnet-5-5", n)])
+            return run([sys.executable, str(SCRIPTS / "context-check.py")], self.tmp, {"TMPDIR": str(self.tmp)},
+                       stdin=json.dumps(dict(session_id="live", hook_event_name="PostToolUse", transcript_path=str(log)))).stdout
+        self.assertEqual(hook(140000), "")
+        self.assertIn("Do not wait", hook(210000))
+        self.assertEqual(hook(210000), "")
+
+    def test_codex_old_wrapper_marker_suppresses_duplicate_hook(self):
+        old = self.tmp / "agent-logs" / "ctx-rolloutdatelive"
+        old.parent.mkdir(exist_ok=True)
+        old.write_text("2")
+        log = self.tmp / "rollout-date-live.jsonl"
+        write_jsonl(log, [{"payload": {"type": "token_count", "info": {"last_token_usage": {"input_tokens": n}}}}
+                          for n in (10000, 210000)])
+        event = dict(session_id="live", hook_event_name="PostToolUse", transcript_path=str(log))
+        p = run([sys.executable, str(SCRIPTS / "context-check.py")], self.tmp, {"TMPDIR": str(self.tmp)}, stdin=json.dumps(event))
+        self.assertEqual((p.returncode, p.stdout), (0, ""))
+
+    def test_codex_parallel_hooks_and_wrapper_share_levels(self):
+        log = self.tmp / "sessions" / "rollout-date-thread123.jsonl"
+        log.parent.mkdir()
+        env = dict(os.environ, TMPDIR=str(self.tmp), CODEX_HOME=str(self.tmp), CODEX_THREAD_ID="thread123")
+        cmd = [sys.executable, str(SCRIPTS / "context-check.py")]
+        tc = lambda n: {"payload": {"type": "token_count", "info": {"last_token_usage": {"total_tokens": n}}}}
+        def start(tool):
+            p = subprocess.Popen(cmd, cwd=self.tmp, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+            p.stdin.write(json.dumps(dict(session_id="thread123", hook_event_name="PostToolUse", tool_name=tool, transcript_path=str(log))))
+            p.stdin.close()
+            return p
+        for n in (140000, 210000):
+            write_jsonl(log, [tc(10000), tc(n)])
+            jobs = [start(tool) for tool in ("Bash", "apply_patch", "Bash")]
+            self.assertEqual([p.wait(timeout=10) for p in jobs], [0, 0, 0])
+            replies = [p.stdout.read() for p in jobs]
+            for p in jobs: p.stdout.close()
+            self.assertEqual(sum(bool(x) for x in replies), 1)
+            self.assertIn("CONTEXT NOTICE", json.loads("".join(replies))["hookSpecificOutput"]["additionalContext"])
+            self.assertEqual(run(cmd + ["--auto", "--notice-only"], self.tmp, env).stdout, "")
+        self.assertIn("Do not wait", run(cmd + ["--auto"], self.tmp, env).stdout)
+        env["CODEX_THREAD_ID"] = "missing"
+        self.assertEqual(run(cmd + ["--auto"], self.tmp, env).stdout, "")
 
     def test_codex_log_uses_window_from_log(self):
         tc = lambda n, w: {"type": "event_msg", "payload": {"type": "token_count", "info": {"last_token_usage": {"input_tokens": n, "total_tokens": n + 5}, "model_context_window": w}}}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Context watchdog for Claude Code and Codex (UserPromptSubmit and, in Claude Code, PostToolUse hook, TASK-408). Prints a short notice into the agent's context when the
+"""Context watchdog for Claude Code and Codex (UserPromptSubmit and PostToolUse hooks, TASK-408, TASK-582). Prints a short notice into the agent's context when the
 current context exceeds a threshold: one notice, and one urgent notice at max(200k, 1.5x the threshold), each once per session (TASK-203, TASK-413).
 Threshold = larger of 130k (env CONTEXT_WARN_TOKENS) and first-turn context of the session + 50k (the fixed floor of system prompt,
 tools and instructions is not session growth); with a known window (Claude: model from the transcript; Codex: model_context_window
@@ -70,7 +70,7 @@ def current_log():
     if tid:
         home = os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex")
         hits = glob.glob(os.path.join(home, "sessions", "**", "*%s*.jsonl" % tid), recursive=True)
-        if hits: return max(hits, key=os.path.getmtime)
+        return max(hits, key=os.path.getmtime) if hits else None  # never use another agent’s log
     projects = os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"), "projects")
     sid = os.environ.get("CLAUDE_CODE_SESSION_ID", "")  # the session's own transcript, whatever the cwd (product worktree) and parallel sessions (TASK-422)
     if re.fullmatch(r"[A-Za-z0-9-]+", sid):
@@ -83,10 +83,23 @@ def state_path(sid):
     return os.path.join(os.environ.get("TMPDIR", "/tmp"), "agent-logs", "ctx-" + "".join(c for c in sid if c.isalnum())[:40])
 
 def read_state(sid):
-    """Highest level already printed in this session: 1 or 2, anything else (missing or broken file) counts as none (0)."""
-    try: n = int(open(state_path(sid)).read().strip() or 0)
-    except Exception: return 0
-    return n if n in (1, 2) else 0
+    """Each level has its own marker so simultaneous tool completions cannot overwrite an urgent notice."""
+    for level in (2, 1):
+        if os.path.isfile(state_path(sid) + "." + str(level)): return level
+    # A running session may already have emitted a notice before upgrading from 2.6.0.
+    try:
+        with open(state_path(sid)) as old: value = old.read(2)
+        return int(value) if value in ("1", "2") else 0
+    except (OSError, UnicodeError): return 0
+
+def claim(sid, level):
+    path = state_path(sid) + "." + str(level)
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "x"): pass  # exclusive even across concurrent hook processes
+    except FileExistsError: return False
+    except OSError: pass  # an unwritable temp directory must not hide a warning
+    return True
 
 def main():
     args = sys.argv[1:]
@@ -98,7 +111,8 @@ def main():
         if "--transcript" in args:
             path, sid = args[args.index("--transcript") + 1], "manual"
         elif "--auto" in args:
-            path = current_log(); sid = os.path.splitext(os.path.basename(path))[0] if quiet else "manual"
+            path = current_log()
+            sid = os.environ.get("CODEX_THREAD_ID") or os.path.splitext(os.path.basename(path))[0]
         else:
             f = hooklib.fields(hooklib.read_input()); path, sid = f["transcript"], f["session"] or "x"; event = f["event"]
             if event == "PostToolUse" and read_state(sid) == 2: return 0  # urgent notice already given: nothing more to say, skip the log read
@@ -109,18 +123,18 @@ def main():
     if tokens < THRESHOLD:
         if "--auto" in args and tokens and not quiet: print("context check: about %dk tokens, threshold %dk: continue." % (tokens // 1000, THRESHOLD // 1000))
         return 0
-    state = state_path(sid)
     level = 2 if tokens >= max(URGENT, THRESHOLD * 3 // 2) else 1
-    last = read_state(sid)
-    if not manual and level <= last: return 0
-    try:
-        os.makedirs(os.path.dirname(state), exist_ok=True); open(state, "w").write(str(level))
-    except Exception: pass
+    if not manual:
+        if level <= read_state(sid): return 0
+        # Older Codex wrappers keyed the notice by the rollout filename instead of the thread ID.
+        stem = os.path.splitext(os.path.basename(path))[0]
+        if stem.startswith("rollout-") and stem.endswith("-" + sid) and level <= read_state(stem): return 0
+        if not claim(sid, level): return 0
     urgent = level == 2
     advice = ("Do not wait for the task end: interrupt your work at the next sensible point and hand off the rest to a new session, even inside a related batch. Finish first only if very little is left." if urgent else
               "If at least ~5 turns of the current task remain, interrupt it at a sensible point and hand off the rest to a new session. Otherwise finish it, then hand off only if at least ~5 turns of unrelated work are ahead. Continue in this session if the rest is short, closely related (batch) or needs hard-won context.")
     msg = "CONTEXT NOTICE (%s): the context holds about %dk tokens (threshold %dk, session started at %dk). %s %s" % ("run.sh" if quiet else "hook", tokens // 1000, THRESHOLD // 1000, (first or 0) // 1000, advice,
-          "Hand-off (R-BATCHING, which defines a sensible point): run the handoff skill; it always ends by starting a fresh session yourself, detached (no fork of this conversation) and stopping. Inside an approved batch do it without asking; otherwise tell the user (in their language) the context is large and that they may say Handoff.")
+          "Hand-off (R-BATCHING, which defines a sensible point): run the handoff skill; start one fresh session (no fork of this conversation) or provide the ready prompt if a fresh start is unavailable, then stop. Inside an approved batch do it without asking; otherwise tell the user (in their language) the context is large and that they may say Handoff.")
     if event == "PostToolUse": hooklib.emit_context(event, msg)  # JSON additionalContext: plain stdout does not reach the model after a tool call
     else: print(msg)
     return 0

@@ -16,13 +16,21 @@ STEM_OFFLINE=1 scripts/session-start.sh
 
 `STEM_OFFLINE=1` suppresses the optional session-start network queries; omit it when those queries are wanted. It does not restrict other commands. Session start reports state; it does not install missing tools or repair the environment.
 
+## Review project hooks
+
+Folder trust and hook trust are separate. In a terminal at the project root, start `codex`, enter `/hooks` and inspect the source and command for each project hook. Only the user decides which to trust. Recheck new or changed definitions after updates. A configured or enabled hook can still be untrusted. Start a fresh conversation and check for the session summary before relying on automatic checks. If the CLI is unavailable or trust is unclear, use the manual commands here.
+
 ## Skills and context
 
 `.agents/skills` links to the same sources in `.claude/skills`. A readable `SKILL.md` proves file access only. To claim native skill discovery, observe the project's skill in Codex's native skill listing and, where supported, invoke it by name. An automated probe run (development harness TASK-110, codex-cli 0.166.0) observed fresh-project setup and the project skills in Codex's native skill listing; it read `SKILL.md` files rather than invoking skills through the UI. A later shell `cd` does not prove the task's startup skill catalog was refreshed.
 
-`.codex/hooks.json` runs `scripts/context-check.py` as `UserPromptSubmit` hook; it reads the Codex session log (`transcript_path`, last `token_count`). A Desktop trial delivered the notice (see below). STEM does not wire Codex `PostToolUse` for mid-task warnings. During batches, run `python3 scripts/context-check.py --auto` at task boundaries (`R-BATCHING`). It looks up the log via `CODEX_THREAD_ID`. Do not invent a token count or treat the session-start handoff-size warning as a context-window warning.
+`.codex/hooks.json` runs `scripts/context-check.py` on `UserPromptSubmit` and after Bash or `apply_patch` via `PostToolUse`. It reads the latest available `token_count` from `transcript_path`. A tool result may only be reflected in a later usage record. Automatic checks share warning levels with `scripts/run.sh`. During batches, run `python3 scripts/context-check.py --auto` at task boundaries (`R-BATCHING`). It looks up the log via `CODEX_THREAD_ID`. Do not invent a token count or treat the session-start handoff-size warning as a context-window warning.
 
 `.codex/hooks.json` also wires two `PreToolUse` hooks on shell commands: `scripts/large-read-warn.py` (note before a whole-file `cat` of a large file) and `scripts/deny-guard.py` (refuses destructive git commands, `--no-verify`, and reads of `.env` files or SSH keys; the same list Claude Code denies in `.claude/settings.json`). Both are covered by fixture tests and were observed once in a CLI run (codex-cli 0.166.0): the note reached the model and the refused command did not run. The Desktop trial exercised the deny guard only. Neither shell hook handles `apply_patch`. The wiring comes from `scripts/hooks/manifest.json` (`docs/agent/HOOKS.md`). Review new or changed hook definitions in the CLI with `/hooks`.
+
+## CLI trial on 2026-12-14
+
+In an isolated CLI 0.166.0 run with simulated token counts, the model received one notice per level during five tool calls without another prompt (stem-development TASK-582). The test added and deleted disposable files. Post-tool warnings cannot prevent edits. No patch blocking or compaction hooks are installed. Desktop delivery of the new warning remains unverified.
 
 ## Desktop trial on 2026-11-19
 

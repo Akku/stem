@@ -6,7 +6,7 @@ Read when adding an agent, when a hook API changed, or in the `port-check` skill
 | Guard | Purpose | Claude Code | Codex | DeutschlandGPT Code | Without a hook |
 | --- | --- | --- | --- | --- | --- |
 | `scripts/session-start.sh` | State summary at the start of a session | `SessionStart` on `^(startup\|clear)$` | `SessionStart` on `^(startup\|clear)$` | no hook | instruction: the agent runs the script itself (AGENTS.md, Session start) |
-| `scripts/context-check.py` | Notice when the context is large and a new session is due | `UserPromptSubmit` and `PostToolUse` | `UserPromptSubmit` | no hook | scripts/run.sh prints the notice after a run when the session log is found; else instruction: core rule 9 |
+| `scripts/context-check.py` | Notice when the context is large and a new session is due | `UserPromptSubmit` and `PostToolUse` | `UserPromptSubmit` and `PostToolUse` on `^(Bash\|apply_patch)$` | no hook | scripts/run.sh prints the notice after a run when the session log is found; else instruction: core rule 9 |
 | `scripts/large-read-warn.py` | Warning before a whole-file read of a large file | `PreToolUse` on `Read\|Bash` | `PreToolUse` on `^Bash$` | no hook | instruction: read files over 8 KB in parts; command output goes through scripts/run.sh |
 | `scripts/deny-guard.py` | No destructive git command, no skipped git hooks, no read of .env files or SSH keys | no hook | `PreToolUse` on `^Bash$` | no hook | Claude Code: deny rules in .claude/settings.json (same list); elsewhere pre-push hook and core rules 6 and 8 |
 | `scripts/detach-reminder.py` | Reminder to detach a session started for a handoff; says keep linked when the brief makes it report back (Claude desktop app only) | `PostToolUse` on `mcp__ccd_session__start_session` | no hook | no hook | not applicable outside the Claude desktop app |
@@ -18,16 +18,16 @@ Read when adding an agent, when a hook API changed, or in the `port-check` skill
 ## Evidence per agent
 
 - **Claude Code:** daily use.
-- **Codex:** CLI 0.166.0 (2026-11-11): the large-read note reached the model and the deny guard stopped the command. Desktop (ChatGPT app 26.1111.71704, embedded CLI 0.169.1, STEM 1.19.0, 2026-11-19): two fresh conversations received SessionStart output after the first needed the fallback. UserPromptSubmit delivered a context notice and PreToolUse blocked a destructive Git command. The user identified one fresh conversation as an automatic handoff. See CODEX.md for the source and limits..
+- **Codex:** CLI 0.166.0 (2026-11-11): the large-read note reached the model and the deny guard stopped the command. Desktop (ChatGPT app 26.1111.71704, embedded CLI 0.169.1, STEM 1.19.0, 2026-11-19): two fresh conversations received SessionStart output after the first needed the fallback. UserPromptSubmit delivered a context notice and PreToolUse blocked a destructive Git command. The user identified one fresh conversation as an automatic handoff. CLI 0.166.0 (2026-12-14): synthetic PostToolUse receipts reached the model after Bash and apply_patch (TASK-581). See the product CODEX.md for limits.
 - **DeutschlandGPT Code:** one user run on 2026-11-11 (STEM 1.18.0, macOS): `dgpt.md` followed, session start run by the agent, skills found, tasks taken to Done, handoff through the fallback; the read-in-parts line and destructive commands were not tested; the app documents no hooks.
 
 ## Project choices
 
-A project switches a guard off in `docs/agent/stem-config.json`, which the scripts read at run time: `{"context_warning": false}`, `{"large_read_warning": false}`, `{"deny_guard": false}`. The hook entries stay as shipped. Never edit `.claude/settings.json` hooks or `.codex/hooks.json` for such a choice: Codex binds its trust to the file's hash and may block the edit.
+A project switches a guard off in `docs/agent/stem-config.json`, which the scripts read at run time: `{"context_warning": false}`, `{"large_read_warning": false}`, `{"deny_guard": false}`. The hook entries stay as shipped. Never edit `.claude/settings.json` hooks or `.codex/hooks.json` for such a choice: Codex requires review of new or changed hook definitions.
 
 ## Changing the wiring
 
 1. Edit `scripts/hooks/manifest.json` (new agent: a key under `agents`, a command template in `scripts/hooks-sync.py`, a `wiring` entry per guard).
 2. Run `python3 scripts/hooks-sync.py`; `--check` must then pass.
 3. Run the session-start and hook item of the port-check checklist (`docs/agent/PORT_CHECK.md`, C1) in that agent and record the result under `evidence`.
-4. STEM itself: CHANGELOG entry with a `Migration:` line; a changed `.codex/hooks.json` makes Codex ask for trust again.
+4. STEM itself: CHANGELOG entry with a `Migration:` line; review new or changed definitions in the Codex CLI with `/hooks`.
