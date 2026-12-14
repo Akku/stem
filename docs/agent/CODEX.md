@@ -18,6 +18,8 @@ STEM_OFFLINE=1 scripts/session-start.sh
 
 ## Review project hooks
 
+In a fresh ZIP outside a Git working tree the generated hook commands cannot resolve the repository root until setup initializes Git. Run the session-start fallback above from the extracted folder. Check hook approval in that project after setup, even if a different checkout already has trusted hooks.
+
 Folder trust and hook trust are separate. In a terminal at the project root, start `codex`, enter `/hooks` and inspect the source and command for each project hook. Only the user decides which to trust. Recheck new or changed definitions after updates. A configured or enabled hook can still be untrusted. Start a fresh conversation and check for the session summary before relying on automatic checks. If the CLI is unavailable or trust is unclear, use the manual commands here.
 
 ## Skills and context
@@ -31,6 +33,10 @@ Folder trust and hook trust are separate. In a terminal at the project root, sta
 ## CLI trial on 2026-12-14
 
 In an isolated CLI 0.166.0 run with simulated token counts, the model received one notice per level during five tool calls without another prompt (stem-development TASK-582). The test added and deleted disposable files. Post-tool warnings cannot prevent edits. No patch blocking or compaction hooks are installed. Desktop delivery of the new warning remains unverified.
+
+## Desktop trial on 2026-12-14
+
+The macOS trial used ChatGPT app 26.1209.41427, runtime 0.177.4 and a fresh archive of STEM commit 5b1632e. The first chat ran the manual fallback, completed setup and left an alignment question for the next chat. Both the PATH and bundled Codex CLI reported five trusted hooks in the development checkout and five untrusted hooks in the newly registered project. The definitions were identical. The second chat also used the fallback and recovered the question after Git initialization. Unlike the two later November conversations, neither December chat demonstrated automatic startup. Missing startup output alone cannot identify which prerequisite was absent. See stem-development `docs/agent/trials/2026-12-14-codex-desktop.md` for the checks.
 
 ## Desktop trial on 2026-11-19
 
