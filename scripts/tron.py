@@ -4267,6 +4267,39 @@ def host_file_problem(root, rel, host):
     return []
 
 
+def environment_checks(root, tron, fails, warns):
+    """TASK-480: only run in a ready checkout."""
+    import tempfile
+    if sh(["git", "config", "--get", "safe.bareRepository"], root).stdout.strip() == "explicit":
+        warns.append("safe.bareRepository=explicit: tests opening bare repositories need an explicit --git-dir")
+    hook = root / "scripts/githooks/commit-msg"
+    if hook.is_file():
+        with tempfile.TemporaryDirectory() as tmp:
+            msg = pathlib.Path(tmp) / "COMMIT_EDITMSG"
+            for prefix in ("Tron run:", "baseline:", "retro:"):
+                msg.write_text(prefix + " preflight\n")
+                if sh(["git", "hook", "run", "commit-msg", "--", str(msg)], root).returncode:
+                    fails.append(f"commit-msg rejected '{prefix}' during preflight")
+    pkg = root / "package.json"
+    if pkg.is_file():
+        try:
+            required = (json.loads(pkg.read_text()).get("engines") or {}).get("node")
+        except (ValueError, AttributeError):
+            fails.append("invalid package.json or engines")
+            return
+        if required:
+            # Use npm's semver without installing packages. Pass the range as data.
+            node, npm = shutil.which("node"), shutil.which("npm")
+            js = ("const semver = require('module').createRequire(process.argv[1])('semver');"
+                  "process.exit(semver.satisfies(process.version, process.argv[2]) ? 0 : 1)")
+            if not node or not npm or sh([node, "-e", js, "--", os.path.realpath(npm), str(required)], root).returncode:
+                fails.append(f"cannot confirm Node satisfies engines.node {required} with npm's semver; check node and npm")
+    if not fails:
+        rc, _ = verify(root, tron)
+        if rc:
+            fails.append(f"baseline verify_cmd failed (exit {rc}); inspect the verification log before starting")
+
+
 def preflight(root, tron, smoke=True, uid=None):
     """Start conditions of an unattended run (TASK-388, generalized from a project preflight). Returns (failures, stop):
     stop is True for root, where every later step could leave root-owned files behind."""
@@ -4330,7 +4363,7 @@ def keep_awake(enabled, pid=None, platform=None, popen=subprocess.Popen):
 
 
 def check_milestone(root, milestone, cfg_path=None, smoke=True, uid=None):
-    """Readiness check (doc-12 3.1): returns (failures, warnings, tron config or None). Deterministic, starts nothing."""
+    """Readiness check (doc-12 3.1): returns (failures, warnings, tron config or None). Runs configured probes and verification in a trusted checkout."""
     fails, warns = [], []
     cp = pathlib.Path(cfg_path) if cfg_path else root / "docs/agent/stem-config.json"
     tron = {}
@@ -4381,6 +4414,10 @@ def check_milestone(root, milestone, cfg_path=None, smoke=True, uid=None):
         st, acs, _ = parse_task(text)
         if st and st.lower() == "done":
             continue
+        remaining = [t for ticked, _, t in acs if not ticked]
+        if remaining and ({"waiting", "tron-user"} & set(labels_of(text)) or
+                          all(re.search(r"\[user check\]|\(user check\)|^user check(?:\s*:|$)", t, re.I) for t in remaining)):
+            fails.append(f"{tid}: user-only task; split out user checks or move it outside the milestone")
         if not acs:
             fails.append(f"{tid}: no acceptance criteria")
         elif all(not ticked and is_probe(t) for ticked, _, t in acs):  # TASK-420: the gate would fail it after a whole session
@@ -4424,6 +4461,8 @@ def check_milestone(root, milestone, cfg_path=None, smoke=True, uid=None):
     if not (sandbox or strict):
         fails.append(f"no sandbox detected: {RECOMMENDED_SETUP}")
     if strict:
+        if not bash_allowed(allowed_rules(root, wc), "git commit -m 'TASK-1: example'"):
+            warns.append("worker allowlist does not cover git commit; the worker may leave uncommitted changes")
         warns.append(f"tron.worker_cmd uses a strict permission setup ({strict}): denials and prompts stop an unattended run "
                      f"that nobody answers; recommended instead: {RECOMMENDED_SETUP}")
     elif sandbox and wc and not permission_bypassed(wc):
@@ -4467,6 +4506,10 @@ def check_milestone(root, milestone, cfg_path=None, smoke=True, uid=None):
     if tron.get("evaluator", "milestone") != "off" and "--max-turns" in (ec or []):  # TASK-403
         warns.append("the evaluator command carries --max-turns: a turn limit ends the evaluator before its verdict; "
                      "drop it and limit the evaluator by --max-budget-usd 5")
+    if not fails:
+        environment_checks(root, tron, fails, warns)
+        if dirty_besides_drafts(root):
+            fails.append("preflight left working tree changes; inspect before starting")
     return fails, warns, tron
 
 
@@ -4509,7 +4552,7 @@ def main(argv=None):
                    "elsewhere a no-op with a message); also tron.keep_awake in the config")
     r.add_argument("--detach", action="store_true", help="start the run as its own process (log docs/agent/tron/run-<id>.log) and wait for it; "
                    "ending this command or the session that started it does not end the run")
-    c = sub.add_parser("check", help="readiness check for a milestone: lists what blocks an unattended run, starts nothing")
+    c = sub.add_parser("check", help="readiness check for a milestone: trusted checkout only: runs agent smoke, commit hook probes and verify_cmd")
     c.add_argument("--milestone", required=True, help="milestone id, e.g. m-4")
     c.add_argument("--config", help="config file (default: docs/agent/stem-config.json)")
     c.add_argument("--root", default=".", help="project root (default: current directory)")

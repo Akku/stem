@@ -2459,6 +2459,10 @@ class Check(unittest.TestCase):
         (self.proj / "docs/agent/tron/ACCEPTANCE-m-9.md").write_text("Platform: Python CLI\nscenario\n")
         self.task("TASK-1")
         self.cfg()
+        runner = self.proj / "scripts/run.sh"
+        runner.parent.mkdir(exist_ok=True)
+        runner.write_text("#!/bin/sh\nexit 0\n")
+        runner.chmod(0o755)
         git(self.proj, "init", "-q", "-b", "main")
         git(self.proj, "add", "-A"); git(self.proj, "commit", "-qm", "init")
 
@@ -2498,6 +2502,48 @@ class Check(unittest.TestCase):
         self.assertIn("READY", r.stdout); self.assertIn("start: scripts/tron.py run --milestone m-9", r.stdout); self.assertIn("2 h", r.stdout); self.assertIn("WITHOUT -d", r.stdout)
 
     # TASK-388: preflight (start conditions of an unattended run) inside the check
+    def test_user_only_open_criteria(self):
+        for label in ("waiting", "tron-user"):
+            self.task("TASK-1", labels=f"  - size-S\n  - {label}\n")
+            self.commit(); self.fails_with("split out user checks")
+        self.task("TASK-1", acs="- [x] #1 done\n- [ ] #2 [user check] confirm\n")
+        self.commit(); self.fails_with("user-only")
+        self.task("TASK-1", acs="- [ ] #1 No user check required\n")
+        self.commit(); self.assertEqual(self.check().returncode, 0)
+        self.task("TASK-1", acs="- [ ] #1 code\n- [ ] #2 [user check] confirm\n")
+        self.commit(); self.assertEqual(self.check().returncode, 0)
+
+    def test_environment_preflight(self):
+        self.cfg(verify_cmd=[sys.executable, "-c", "exit(7)"])
+        self.commit(); self.fails_with("baseline verify_cmd failed (exit 7)")
+        self.cfg(worker_cmd=["claude", "--allowedTools", "Bash(git log:*)"])
+        self.commit()
+        r = self.check(env={"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.bareRepository", "GIT_CONFIG_VALUE_0": "explicit"})
+        self.assertIn("safe.bareRepository=explicit", r.stdout)
+        self.assertIn("does not cover git commit", r.stdout)
+        hook = self.proj / "scripts/githooks/commit-msg"
+        hook.parent.mkdir(); hook.write_text('#!/bin/sh\n! grep -q "^baseline:" "$1"\n'); hook.chmod(0o755)
+        self.commit(); git(self.proj, "config", "core.hooksPath", "scripts/githooks")
+        self.fails_with("commit-msg rejected 'baseline:'")
+
+    def test_node_engines(self):
+        pkg = self.proj / "package.json"
+        pkg.write_text('{"engines":{"node":">=9999"}}')
+        self.commit(); self.fails_with("engines.node >=9999")
+        if shutil.which("node") and shutil.which("npm"):
+            pkg.write_text('{"engines":{"node":">=12 <9999"}}')
+            self.commit(); r = self.check(); self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_multiple_sweep_entries_per_task(self):
+        r = self.sweep("# Sweep: m-9\n## Questions\n- none\n## Environment needs\n"
+                       "- [x] E1 (TASK-1) db\n  Checked: ok\n- [ ] E2 (TASK-1) service\n"
+                       "## Pre-decided assumptions\n- A1 (TASK-1) a (basis: frame: x)\n- A2 (TASK-1) b (basis: frame: y)\n")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.commit(); self.fails_with("TASK-1 needs service")
+        sw = (self.proj / "docs/agent/tron/SWEEP-m-9.md").read_text()
+        self.assertEqual(len(self.mod().sweep_predecided(sw, "TASK-1")), 2)
+        self.assertEqual(self.mod().sweep_env_needs(sw), [("E1", "TASK-1", "db", True), ("E2", "TASK-1", "service", False)])
+
     def test_preflight_root_stops_at_once(self):
         t = self.mod()
         fails, stop = t.preflight(self.proj, {}, smoke=False, uid=0)
