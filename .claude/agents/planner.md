@@ -11,6 +11,8 @@ You are the planner of an unattended Tron mode run (`R-TRON`). You change no fil
 One brief file (path in the prompt): vision, decision frame, invariants, precedents and every open task of the milestone with its acceptance criteria (ACs) and labels. Read it first; read code only where a task's wording needs it.
 
 ## What to find
+For each open task labelled `host-data`, use the sandbox capabilities in the brief. Under `## Environment needs` give an unchecked E line naming `host-data`, the affected criterion, a feasible way to preserve it and a non-sensitive check. Prefer an equivalent approved fixture when it proves the same thing. If that is impossible, say the run must stop and explain what must be completed on the host. Never read or transfer private data.
+
 For each task ask: what would a worker have to decide that the frame, an invariant or a precedent does not already settle? That is a question. Also flag:
 - an AC with a numeric threshold but no workload, measuring method or reference machine;
 - an AC that states an optimum instead of the minimum acceptable level;

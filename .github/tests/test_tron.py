@@ -411,6 +411,34 @@ class Tron(unittest.TestCase):
         r = self.tron("run", "--milestone", "m-1")
         self.assertEqual(r.returncode, 2); self.assertIn("worker_cmd", r.stderr)
 
+    def test_host_data_stops_entire_milestone(self):
+        f = self.proj / "backlog/tasks/task-3 - x.md"  # not ready yet
+        f.write_text(f.read_text().replace("labels:", "milestone: m-1\nlabels:\n  - host-data"))
+        for opts in (["--dry-run"], [], ["--detach"]):
+            r = self.tron("run", "--milestone", "m-1", *opts)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("TASK-3 (host-data)", r.stderr)
+        self.assertFalse((self.td / "calls.log").exists())
+        self.assertFalse((self.proj / "docs/agent/tron").exists())
+        f.write_text(f.read_text().replace("  - host-data\n", ""))
+        git(self.proj, "add", "-A"); git(self.proj, "commit", "-qm", "resolved")
+        r = self.tron("run", "--milestone", "m-1", "--max-tasks", "1", "--run-id", "again")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        f.write_text(f.read_text().replace("labels:", "labels:\n  - host-data"))
+        r = self.tron("run", "--milestone", "m-1", "--run-id", "again")
+        self.assertIn("TASK-3 (host-data)", r.stderr)
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_host_data_on_existing_run_branch(self):
+        git(self.proj, "checkout", "-qb", "tron/m-1")
+        f = self.proj / "backlog/tasks/task-1 - x.md"
+        f.write_text(f.read_text().replace("labels:", "milestone: m-1\nlabels:\n  - host-data"))
+        git(self.proj, "add", "-A"); git(self.proj, "commit", "-qm", "host only")
+        git(self.proj, "checkout", "-q", "main")
+        r = self.tron("run", "--milestone", "m-1")
+        self.assertIn("TASK-1 (host-data)", r.stderr)
+        self.assertFalse((self.td / "calls.log").exists())
+
     def test_dry_run_starts_nothing(self):
         r = self.tron("run", "--milestone", "m-1", "--dry-run")
         self.assertEqual(r.returncode, 0)
@@ -2502,6 +2530,19 @@ class Check(unittest.TestCase):
         self.assertIn("READY", r.stdout); self.assertIn("start: scripts/tron.py run --milestone m-9", r.stdout); self.assertIn("2 h", r.stdout); self.assertIn("WITHOUT -d", r.stdout)
 
     # TASK-388: preflight (start conditions of an unattended run) inside the check
+    def test_host_data_sweep_plan_and_stop(self):
+        self.task("TASK-1", labels="  - host-data\n  - size-S\n")
+        r = self.sweep("# Sweep: m-9\n## Questions\n- none\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("TASK-1 (host-data)", r.stdout)
+        folder = self.proj / "docs/agent/tron"
+        self.assertIn("approved equivalent fixture", (folder / "SWEEP-m-9.md").read_text())
+        self.assertIn("Git-ignored host files", (folder / "brief-sweep-m-9.md").read_text())
+        self.commit(); self.fails_with("TASK-1 (host-data)", smoke=True)
+        f = self.proj / "backlog/tasks/task-1 - x.md"
+        f.write_text(f.read_text().replace("status: To Do", "status: Done"))
+        self.commit(); self.assertEqual(self.check().returncode, 0)
+
     def test_user_only_open_criteria(self):
         for label in ("waiting", "tron-user"):
             self.task("TASK-1", labels=f"  - size-S\n  - {label}\n")

@@ -2346,10 +2346,40 @@ def finish(journal, jpath, reason=None, complete=False, root=None):
     write_journal(jpath, journal)
 
 
+# TASK-508: defaults for a fresh sandbox. Project-specific paths stay in project config.
+SANDBOX_CAPABILITIES = {
+    "host-data": "Git-ignored host files are absent by default",
+    "tools": "Only installed tools are available; verify required versions in the run environment",
+    "network": "Connectivity is environment-specific; confirm required access before launch",
+}
+
+
+def host_data_blocks(root, milestone):
+    blocks = []
+    for tid, f in task_files(root).items():
+        text = f.read_text()
+        m = re.search(r"^milestone: *(.+?) *$", text, re.M)
+        if not m or m.group(1).strip("'\"") != milestone or "host-data" not in labels_of(text):
+            continue
+        if parse_task(text)[0] == ST.done:
+            continue
+        blocks.append(f"{tid} (host-data): {SANDBOX_CAPABILITIES['host-data']}. Stop before launch. "
+                      "Use sweep to plan an approved equivalent fixture or complete the task on the host. "
+                      "Remove host-data only after verifying the task no longer requires host-only access.")
+    return blocks
+
+
+def require_host_data_resolved(root, milestone):
+    blocks = host_data_blocks(root, milestone)
+    if blocks:
+        raise TronError("\n".join(blocks))
+
+
 def cmd_run(args):
     root = pathlib.Path(args.root).resolve()
     tron = load_config(root, args.config)
     milestone = args.milestone
+    require_host_data_resolved(root, milestone)
     if tron.get("pause_after", "task") not in ("task", "milestone"):
         raise TronError("config tron.pause_after must be 'task' or 'milestone'")
     jpath = find_journal(root, milestone, args.run_id)
@@ -2515,6 +2545,7 @@ def run_loop(root, tron, args, milestone, jpath, run_id, ctx=None):
             if dirty_besides_drafts(root):
                 raise TronError("working tree is not clean; commit or stash first (the run continues on its own branch)")
             git_ok(root, "checkout", "-q", branch)
+        require_host_data_resolved(root, milestone)
         hold_drafts(root)
         resume_ip = recover(root, journal, jpath, tron)
         if tree_dirty(root):
@@ -2534,6 +2565,7 @@ def run_loop(root, tron, args, milestone, jpath, run_id, ctx=None):
     else:
         release_old_hold(root)
         branch, existed = prepare_branch(root, milestone, False)
+        require_host_data_resolved(root, milestone)
         hold_drafts(root)
         jpath = root / JOURNAL_DIR / f"run-{run_id}.json"
         journal = {"run_id": run_id, "milestone": milestone, "branch": branch, "started": now(), "ended": None, "complete": False,
@@ -3165,7 +3197,8 @@ def sweep_brief(root, milestone):
     vision = next((r for r in ("VISION.md", "docs/VISION.md", "README.md") if (root / r).is_file()), None)
     parts = [f"# Planner brief: milestone {milestone}", "", f"## Vision ({vision})", read(vision) if vision else "(none)", "",
              "## Decision frame", read("docs/agent/DECISION_FRAME.md"), "", "## Invariants", read("docs/agent/INVARIANTS.md"), "",
-             "## Precedents", read("docs/agent/PRECEDENTS.md"), "", *SWEEP_NOT_QUESTIONS, "", "## Tasks"]
+             "## Precedents", read("docs/agent/PRECEDENTS.md"), "", *SWEEP_NOT_QUESTIONS, "",
+             "## Sandbox capabilities", *(f"- {k}: {v}" for k, v in SANDBOX_CAPABILITIES.items()), "", "## Tasks"]
     for tid, f in task_files(root).items():
         text = f.read_text()
         m = re.search(r"^milestone: *(.+?) *$", text, re.M)
@@ -3200,6 +3233,9 @@ def _sweep(args):
         raise TronError(f"{out.relative_to(root)} exists (answers would be lost); pass --force to overwrite")
     d.mkdir(parents=True, exist_ok=True)
     brief = d / f"brief-sweep-{args.milestone}.md"
+    blocks = host_data_blocks(root, args.milestone)
+    for problem in blocks:
+        print(problem)
     brief.write_text(sweep_brief(root, args.milestone))
     prompt = (f"You are the planner of an unattended Tron mode run. Read .claude/agents/planner.md and follow it exactly. "
               f"Your brief is {brief.relative_to(root)}. Change no file in the project; answer with the sweep in your final message.")
@@ -3242,6 +3278,12 @@ def _sweep(args):
     if bad:
         raise parse_error(f"sweep has malformed '{USAGE_PROBES}' lines (must be '- U<n> (TASK-n AC#k) <why> Marker: [probe: TASK-n#k]' "
                         f"with the marker naming that task and AC); bad: {bad[:2]}")
+    # Keep a concrete fallback plan even when the planner omitted a labelled task.
+    needs = sweep_env_needs(body)
+    missing = [b for b in blocks if not any(tid == b.split()[0] and "host-data" in need.lower() and not done
+                                            for _, tid, need, done in needs)]
+    if missing:
+        body += "\n\n## Unresolved host data\n" + "\n".join("- " + b for b in missing)
     raw.unlink(missing_ok=True)
     out.write_text(body + "\n")
     n = sweep_open(body)
@@ -4375,6 +4417,9 @@ def check_milestone(root, milestone, cfg_path=None, smoke=True, uid=None):
         fails.append(f"config missing or unreadable: {cp} (needs key 'tron')")
     def cmdok(c):
         return isinstance(c, list) and bool(c) and all(isinstance(a, str) for a in c)
+    blocks = host_data_blocks(root, milestone)
+    if blocks:
+        return fails + blocks, warns, tron
     pf, stop = preflight(root, tron, smoke=smoke and cmdok(tron.get("worker_cmd")), uid=uid)
     fails += pf
     if stop:
