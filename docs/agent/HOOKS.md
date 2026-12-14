@@ -18,7 +18,7 @@ Read when adding an agent, when a hook API changed, or in the `port-check` skill
 ## Evidence per agent
 
 - **Claude Code:** daily use.
-- **Codex:** automated probe runs; hooks need the user's trust (bound to the file's hash); PreToolUse wiring observed in one CLI run (codex-cli 0.166.0, 2026-11-11: the large-read note reached the model, the deny guard stopped the command); the Codex app and the trust review itself are not covered.
+- **Codex:** CLI 0.166.0 (2026-11-11): the large-read note reached the model and the deny guard stopped the command. Desktop (ChatGPT app 26.1111.71704, embedded CLI 0.169.1, STEM 1.19.0, 2026-11-19): two fresh conversations received SessionStart output after the first needed the fallback. UserPromptSubmit delivered a context notice and PreToolUse blocked a destructive Git command. The user identified one fresh conversation as an automatic handoff. See CODEX.md for the source and limits..
 - **DeutschlandGPT Code:** one user run on 2026-11-11 (STEM 1.18.0, macOS): `dgpt.md` followed, session start run by the agent, skills found, tasks taken to Done, handoff through the fallback; the read-in-parts line and destructive commands were not tested; the app documents no hooks.
 
 ## Project choices

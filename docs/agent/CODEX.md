@@ -20,9 +20,17 @@ STEM_OFFLINE=1 scripts/session-start.sh
 
 `.agents/skills` links to the same sources in `.claude/skills`. A readable `SKILL.md` proves file access only. To claim native skill discovery, observe the project's skill in Codex's native skill listing and, where supported, invoke it by name. An automated probe run (development harness TASK-110, codex-cli 0.166.0) observed fresh-project setup and the project skills in Codex's native skill listing; it read `SKILL.md` files rather than invoking skills through the UI. A later shell `cd` does not prove the task's startup skill catalog was refreshed.
 
-`.codex/hooks.json` runs `scripts/context-check.py` as `UserPromptSubmit` hook; it reads the Codex session log (`transcript_path`, last `token_count`). Whether Codex shows the hook output to the model is unverified, and no `PostToolUse` mid-work delivery is wired for Codex (gap, TASK-408: unverified whether and in which form it reaches the model, and a changed `.codex/hooks.json` needs a new trust review); inside a batch the task-end check `python3 scripts/context-check.py --auto` (finds the log via `CODEX_THREAD_ID`) is the dependable signal (`R-BATCHING`). Do not invent a token count or treat the session-start handoff-size warning as a context-window warning.
+`.codex/hooks.json` runs `scripts/context-check.py` as `UserPromptSubmit` hook; it reads the Codex session log (`transcript_path`, last `token_count`). A Desktop trial delivered the notice (see below). STEM does not wire Codex `PostToolUse` for mid-task warnings. During batches, run `python3 scripts/context-check.py --auto` at task boundaries (`R-BATCHING`). It looks up the log via `CODEX_THREAD_ID`. Do not invent a token count or treat the session-start handoff-size warning as a context-window warning.
 
-`.codex/hooks.json` also wires two `PreToolUse` hooks on shell commands: `scripts/large-read-warn.py` (note before a whole-file `cat` of a large file) and `scripts/deny-guard.py` (refuses destructive git commands, `--no-verify`, and reads of `.env` files or SSH keys; the same list Claude Code denies in `.claude/settings.json`). Both are covered by fixture tests and were observed once in a CLI run (codex-cli 0.166.0): the note reached the model and the refused command did not run. Not covered: the Codex app and file edits through `apply_patch`. The wiring comes from `scripts/hooks/manifest.json` (`docs/agent/HOOKS.md`); after any change to `.codex/hooks.json` Codex asks to review the hooks again (`/hooks`).
+`.codex/hooks.json` also wires two `PreToolUse` hooks on shell commands: `scripts/large-read-warn.py` (note before a whole-file `cat` of a large file) and `scripts/deny-guard.py` (refuses destructive git commands, `--no-verify`, and reads of `.env` files or SSH keys; the same list Claude Code denies in `.claude/settings.json`). Both are covered by fixture tests and were observed once in a CLI run (codex-cli 0.166.0): the note reached the model and the refused command did not run. The Desktop trial exercised the deny guard only. Neither shell hook handles `apply_patch`. The wiring comes from `scripts/hooks/manifest.json` (`docs/agent/HOOKS.md`). Review new or changed hook definitions in the CLI with `/hooks`.
+
+## Desktop trial on 2026-11-19
+
+Source: stem-development, `docs/agent/trials/2026-11-19-app-codex.md` (S2, S7, S9 and evaluation). One macOS run used STEM 1.19.0, ChatGPT app 26.1111.71704 and embedded CLI 0.169.1.
+
+- The user reported trusting the folder. The first conversation lacked visible startup output and the agent ran the fallback. Two later conversations received `SessionStart` output before any user message. The cause of the first miss and separate hook approval were not established.
+- `UserPromptSubmit` delivered a context notice at about 65k tokens. `PreToolUse` blocked `git clean -f guard-test.tmp` with the STEM message and the test file remained.
+- The 12:02 conversation had no user prompt and continued from the project state. The user identified it as a session Codex started during handoff. This happened once. Detachment and repeatability were not established.
 
 ## Sandbox access and external checks
 
@@ -38,7 +46,7 @@ Replace the example path with the actual readable checkout. `run.sh` defaults Py
 
 ## Evidence boundary
 
-Two Codex probes exist: a task lifecycle in an existing project with documented workarounds, and an automated non-interactive run (fresh setup, native skill listing, alignment, stops and asks, one task to Done) without project hooks and with fixed replies. One passing run is one observation. Neither proves UI skill invocation, hook delivery, long-context recovery or every stop condition. Cloud tool activation and saved-environment persistence also need a fresh-task check. Do not infer these capabilities from a green product checker.
+Earlier CLI evidence includes a task lifecycle in an existing project with documented workarounds, and an automated non-interactive run (fresh setup, native skill listing, alignment, stops and asks, one task to Done) without project hooks and with fixed replies. One passing run is one observation. Those two runs alone do not prove UI skill invocation, hook delivery, long-context recovery or every stop condition. Cloud tool activation and saved-environment persistence also need a fresh-task check. Do not infer these capabilities from a green product checker.
 
 ## Project-local bootstrap adapters
 
