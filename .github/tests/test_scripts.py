@@ -190,6 +190,8 @@ class ContextCheck(Sandbox):
         r = run([sys.executable, str(SCRIPTS / "context-check.py"), "--auto"], work, {"TMPDIR": str(self.tmp), "CLAUDE_CONFIG_DIR": str(self.tmp / "claude"), "CODEX_THREAD_ID": "", "CLAUDE_CODE_SESSION_ID": ""})
         self.assertIn("CONTEXT NOTICE", r.stdout)
         self.assertIn("fresh session", r.stdout)
+        self.assertIn("only if authorized", r.stdout)
+        self.assertNotIn("Inside an approved batch do it without asking", r.stdout)
 
     def test_auto_notice_from_other_directory_uses_own_session_transcript(self):  # TASK-422 AC#1, AC#2
         home, other = self.tmp / "claude" / "projects", self.tmp / "wt"; other.mkdir()
@@ -1473,6 +1475,23 @@ class SessionStart(SandboxRepo):
         brief = text[text.index("Brief: \""):]
         self.assertLess(brief.index("do not report back"), brief.index("continue the approved batch"))
         self.assertNotIn("detach_session` with session_id `self`", brief[:brief.index("End the old session")])
+
+    def test_handoff_separates_provider_routes_and_uncertain_launch(self):
+        skill = (ROOT / ".claude/skills/handoff/SKILL.md").read_text()
+        routes = skill.split("## 5.", 1)[1].split("## 6.", 1)[0]
+        codex = routes.split("### Codex Desktop", 1)[1].split("### Claude desktop", 1)[0]
+        self.assertIn("explicit user request", codex)
+        self.assertIn("`create_thread` once", codex)
+        self.assertNotIn("detach_session", codex)
+        self.assertIn("subtract this start", codex)
+        self.assertIn("ready-to-paste prompt", routes)
+        self.assertIn("without retrying", routes)
+        claude = routes.split("### Claude desktop", 1)[1]
+        self.assertIn("`detach_session`", claude)
+        self.assertIn("due switch inside an approved batch", claude)
+        larger = skill.split("## 6.", 1)[1]
+        self.assertNotIn("fall back to (c)", larger)
+        self.assertIn("stop without sending the mission or starting another session", larger)
 
     def test_retro_due_after_threshold_and_cleared_by_retro_notes(self):
         for n in (1, 2, 3): self.task(n)

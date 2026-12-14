@@ -134,7 +134,7 @@ def main():
     advice = ("Do not wait for the task end: interrupt your work at the next sensible point and hand off the rest to a new session, even inside a related batch. Finish first only if very little is left." if urgent else
               "If at least ~5 turns of the current task remain, interrupt it at a sensible point and hand off the rest to a new session. Otherwise finish it, then hand off only if at least ~5 turns of unrelated work are ahead. Continue in this session if the rest is short, closely related (batch) or needs hard-won context.")
     msg = "CONTEXT NOTICE (%s): the context holds about %dk tokens (threshold %dk, session started at %dk). %s %s" % ("run.sh" if quiet else "hook", tokens // 1000, THRESHOLD // 1000, (first or 0) // 1000, advice,
-          "Hand-off (R-BATCHING, which defines a sensible point): run the handoff skill; start one fresh session (no fork of this conversation) or provide the ready prompt if a fresh start is unavailable, then stop. Inside an approved batch do it without asking; otherwise tell the user (in their language) the context is large and that they may say Handoff.")
+          "Hand-off (R-BATCHING): when a switch is due, save the checkpoint with the handoff skill before pausing. Start one fresh session only if authorized. Otherwise offer the ready prompt. Do not continue unfinished work past an urgent checkpoint.")
     if event == "PostToolUse": hooklib.emit_context(event, msg)  # JSON additionalContext: plain stdout does not reach the model after a tool call
     else: print(msg)
     return 0

@@ -3,6 +3,7 @@
 Newest first. Projects read the entries newer than their `STEM_VERSION` (see `stem-update` skill). Each entry: what changed and who benefits; renames and removals get a `Migration:` line (what to rename or delete) that `stem-update` carries out.
 
 ## Unreleased
+- **Fresh-session handoff (TASK-585):** Codex checks the scope of a chat request separately from batch approval. A missing launch route leaves a usable prompt. Migration: update `.claude/skills/handoff/SKILL.md`, the handoff paragraphs in `R-BATCHING` and `scripts/context-check.py`.
 - **Codex context warnings (TASK-582):** Check context after shell commands and patches, once per level across automatic checks. Migration: update `scripts/context-check.py`, `scripts/hooks/manifest.json`, `scripts/hooks-sync.py` and the Signal paragraph of R-BATCHING. Run `python3 scripts/hooks-sync.py` to preserve custom hooks. Review the new PostToolUse command in the Codex CLI with `/hooks`. Folder trust alone does not enable it. Without approval use `python3 scripts/context-check.py --auto`.
 - **Codex handoff (TASK-583):** Distinguish requested and observed settings, preserve explicit choices and avoid duplicate continuations. Migration: copy `docs/agent/ADVANCED.md` and `.claude/skills/handoff/SKILL.md`.
 - **`stem-update-classify.py` merges `.gitignore` by line union (TASK-570):** STEM lines the project lacks are appended, project lines stay, so a mixed `.gitignore` no longer needs a hand merge. Migration: none; copy `scripts/stem-update-classify.py`.
