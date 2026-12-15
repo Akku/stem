@@ -22,7 +22,7 @@ import argparse, collections, json, pathlib, re, shutil, subprocess, sys, tempfi
 OWNED_DIRS = ("scripts/", ".claude/skills/", ".claude/agents/", "docs/agent/stacks/")
 OWNED_FILES = {"docs/agent/OPERATING_MODEL.md", "docs/agent/ADVANCED.md", "docs/agent/AC_PROFILES.md", "docs/agent/CODEX.md",
                "docs/agent/PORT_CHECK.md", "docs/agent/PROBES.md", "docs/agent/retro-steps.json", "docs/agent/retro-topics.json",
-               "docs/agent/RETRO_TOPICS.md", "docs/agent/model-classes.json", "dgpt.md", ".deutschlandgpt/settings.json", ".gitattributes"}
+               "docs/agent/RETRO_TOPICS.md", "docs/agent/model-classes.json", "docs/agent/DGPT-COWORK.md", "dgpt.md", ".deutschlandgpt/settings.json", ".gitattributes"}
 MIXED = {"AGENTS.md", "CLAUDE.md", ".claude/settings.json", ".gitignore"}
 GENERATED = {"docs/agent/HOOKS.md", ".codex/hooks.json", "dgpt.md", ".deutschlandgpt/settings.json"}
 SYMLINKS = {".agents/skills", ".deutschlandgpt/skills"}

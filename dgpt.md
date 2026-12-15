@@ -9,3 +9,4 @@ This project's rules are in `AGENTS.md`. Read it completely before any other wor
 - Native hooks: trust the project folder, then review and approve `.deutschlandgpt/settings.json` in Settings → Desktop App → Hooks. STEM adds no permission rules.
 - If no startup report arrives, run `bash scripts/session-start.sh` once from the project root. If the guard is unavailable, still follow core rules 6 and 8.
 - Skills: `.deutschlandgpt/skills` links to `.claude/skills`.
+- For separately approved, read-only work-data lookups in Cowork, see [the SQLite workflow](docs/agent/DGPT-COWORK.md).

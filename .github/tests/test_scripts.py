@@ -2952,6 +2952,23 @@ class HooksSync(Sandbox):
         self.assertIn("If no startup report arrives", text)
         self.assertIn("`AGENTS.md`", text); self.assertLess(len(d.read_bytes()), 1536)
 
+    def test_dgpt_cowork_link_resolves_in_standalone_project(self):
+        p = self.project()
+        guide = "docs/agent/DGPT-COWORK.md"
+        d = p / "dgpt.md"
+        d.write_text("# DeutschlandGPT Code adapter\n")
+        release = self.tmp / "release"
+        (release / guide).parent.mkdir(parents=True)
+        shutil.copy(ROOT / guide, release / guide)
+        r = run([sys.executable, "scripts/stem-update-classify.py", "--theirs", str(release), "--apply"], p)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.sync(p).returncode, 0)
+        self.assertEqual(self.sync(p, "--check").returncode, 0)
+        link = re.search(r"\[the SQLite workflow\]\(([^)]+)\)", d.read_text())
+        self.assertIsNotNone(link)
+        self.assertEqual(link.group(1), guide)
+        self.assertEqual((d.parent / link.group(1)).read_bytes(), (ROOT / guide).read_bytes())
+
     def test_matrix_lists_every_guard_and_marks_missing_hooks(self):
         m = json.loads((SCRIPTS / "hooks/manifest.json").read_text()); doc = (ROOT / "docs/agent/HOOKS.md").read_text()
         for g in m["guards"]: self.assertIn("`%s`" % g["script"], doc)
