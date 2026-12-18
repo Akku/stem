@@ -77,8 +77,20 @@ fi
 # regeneration does not count; skipped without tracked hooks-sync.py and HOOKS.md, or without python3.
 gen=(scripts/hooks/manifest.json scripts/hooks-sync.py .claude/settings.json .codex/hooks.json docs/agent/HOOKS.md dgpt.md)
 if ! git diff --cached --quiet -- "${gen[@]}" && git ls-files --error-unmatch scripts/hooks-sync.py docs/agent/HOOKS.md >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
-  tmp=$(mktemp -d)
-  git ls-files -z -- scripts "${gen[@]}" | git checkout-index -z --stdin --prefix="$tmp/"
+  # TASK-597: an explicit template (macOS mktemp ignores TMPDIR for -d), fallback inside the git dir; never go on without a directory
+  tbase=${TMPDIR:-/tmp}; tbase=${tbase%/}
+  gdir=$(cd "$(git rev-parse --git-dir)" && pwd)
+  tmp=$(mktemp -d "$tbase/stem-precommit.XXXXXX" 2>/dev/null) || tmp=$(mktemp -d "$gdir/stem-precommit.XXXXXX" 2>/dev/null) || tmp=""
+  if [ -z "$tmp" ] || [ ! -d "$tmp" ]; then
+    echo "pre-commit: cannot create a temporary directory (TMPDIR=${TMPDIR:-<unset>}, fallback $gdir), so the generated hook files were not checked." >&2
+    echo "Make TMPDIR point to a writable folder (in a sandbox: one the sandbox allows) and commit again." >&2
+    exit 1
+  fi
+  trap 'rm -rf "$tmp"' EXIT
+  if ! git ls-files -z -- scripts "${gen[@]}" | git checkout-index -z --stdin --prefix="$tmp/"; then
+    echo "pre-commit: cannot copy the staged content to $tmp, so the generated hook files were not checked." >&2
+    exit 1
+  fi
   rc=0
   # TASK-568: a generated file the project git-ignores (skipped adapter) is not tracked, so it is not in the staged content: leave it out of the check
   skip=""
@@ -86,7 +98,6 @@ if ! git diff --cached --quiet -- "${gen[@]}" && git ls-files --error-unmatch sc
     if ! git ls-files --error-unmatch "$g" >/dev/null 2>&1 && git check-ignore -q -- "$g" 2>/dev/null; then skip="${skip:+$skip,}$g"; fi
   done
   out=$(python3 "$tmp/scripts/hooks-sync.py" --check ${skip:+--skip "$skip"} 2>&1) || rc=$?
-  rm -rf "$tmp"
   if [ "$rc" != 0 ]; then
     echo "pre-commit: generated hook files do not match their source in the staged content:" >&2
     echo "$out" | sed 's/^/  /' >&2

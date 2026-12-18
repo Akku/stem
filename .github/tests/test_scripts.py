@@ -2051,6 +2051,39 @@ class PreCommit(SandboxRepo):
         self.assertNotEqual(r.returncode, 0); self.assertIn("docs/agent/HOOKS.md", r.stderr)
         self.assertEqual(self.commit("source and generated").returncode, 0)
 
+    def gen_hook_change(self):  # stage a manifest change with regenerated files, so the generated-files check runs
+        for f in (".claude/settings.json", ".codex/hooks.json", "docs/agent/HOOKS.md", "dgpt.md"):
+            (self.repo / f).parent.mkdir(parents=True, exist_ok=True); shutil.copy(ROOT / f, self.repo / f)
+        self.assertEqual(self.commit("init").returncode, 0)
+        run(["git", "config", "core.hooksPath", "scripts/githooks"], self.repo)
+        m = self.repo / "scripts/hooks/manifest.json"; d = json.loads(m.read_text())
+        d["guards"][0]["script"] += ".renamed"; m.write_text(json.dumps(d, indent=2) + "\n")
+        self.assertEqual(run([sys.executable, "scripts/hooks-sync.py"], self.repo).returncode, 0)
+        run(["git", "add", "-A"], self.repo)
+
+    def test_failing_mktemp_names_the_cause_not_drift(self):  # TASK-597
+        self.gen_hook_change()
+        shim = self.repo.parent / "shim"; shim.mkdir(exist_ok=True)
+        (shim / "mktemp").write_text("#!/bin/sh\necho 'mktemp: failed' >&2\nexit 1\n"); (shim / "mktemp").chmod(0o755)
+        env = dict(self.env, PATH=f"{shim}:{self.env['PATH']}", TMPDIR="/nonexistent-tmp")
+        r = run(["bash", "scripts/githooks/pre-commit"], self.repo, env)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("cannot create a temporary directory (TMPDIR=/nonexistent-tmp", r.stderr)
+        self.assertNotIn("do not match", r.stderr); self.assertNotIn("Read-only", r.stderr); self.assertNotIn("/.claude", r.stderr)
+
+    def test_unusable_tmpdir_falls_back_to_the_git_dir(self):  # TASK-597
+        self.gen_hook_change()
+        shim = self.repo.parent / "shim"; shim.mkdir(exist_ok=True); log = self.repo.parent / "mktemp.log"
+        real = shutil.which("mktemp")
+        (shim / "mktemp").write_text(f'#!/bin/sh\necho "$*" >> "{log}"\nexec "{real}" "$@"\n'); (shim / "mktemp").chmod(0o755)
+        env = dict(self.env, PATH=f"{shim}:{self.env['PATH']}", TMPDIR=str(self.repo.parent / "missing-tmp") + "/")
+        r = run(["bash", "scripts/githooks/pre-commit"], self.repo, env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        calls = log.read_text().splitlines()
+        self.assertEqual(calls[0], f"-d {self.repo.parent}/missing-tmp/stem-precommit.XXXXXX")  # explicit template under TMPDIR
+        self.assertTrue(calls[1].endswith("/.git/stem-precommit.XXXXXX"), calls)  # fallback inside the git dir
+        self.assertEqual(list((self.repo / ".git").glob("stem-precommit.*")), [])  # cleaned up by the trap
+
     def test_git_ignored_generated_hook_file_is_not_drift(self):  # TASK-568
         for f in (".claude/settings.json", "docs/agent/HOOKS.md", "dgpt.md"):
             (self.repo / f).parent.mkdir(parents=True, exist_ok=True); shutil.copy(ROOT / f, self.repo / f)
