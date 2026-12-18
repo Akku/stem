@@ -2,7 +2,7 @@
 
 Newest first. Projects read the entries newer than their `STEM_VERSION` (see `stem-update` skill). Each entry: what changed and who benefits; renames and removals get a `Migration:` line (what to rename or delete) that `stem-update` carries out.
 
-## Unreleased
+## 2.7.0
 - **Native DeutschlandGPT Code hooks (TASK-588):** projects using `dgpt.md` can approve automatic startup context and the STEM shell guard. Migration: regenerate with `python3 scripts/hooks-sync.py` after updating the manifest and generator; keep existing settings and review the file in the app before approving it.
 - **Batch offers after a context notice carry the handoff (TASK-600):** once a context notice appeared in a session, every batch offer includes the handoff as the recommended option. Migration: copy `.claude/skills/handoff/SKILL.md` and the `Offer batches proactively` paragraph of `R-BATCHING`.
 - **Old session is archived after a handoff (TASK-599):** in Claude desktop the `handoff` skill archives the handing-off session once the successor start is confirmed and nothing waits for the user in it; otherwise it says why it stays. Migration: copy `.claude/skills/handoff/SKILL.md` and the handoff paragraph of `R-BATCHING`.
