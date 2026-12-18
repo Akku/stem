@@ -3073,6 +3073,33 @@ def sweep_env_needs(text):
     return out
 
 
+STEM_UPDATE = re.compile(r"\bstem[- ]update\b", re.I)
+
+
+def stem_update_needs_approval(root, milestone, cfg_path=None):
+    """TASK-596: open milestone tasks that run a STEM update (title or description), unless stem-config.json holds
+    stem_update.approved with a tag and a 40-hex commit SHA (the clone's classifier runs only for that stand)."""
+    tids = []
+    for tid, f in task_files(root).items():
+        t = f.read_text(); m = re.search(r"^milestone: *(.+?) *$", t, re.M)
+        if not m or m.group(1).strip("'\"") != milestone or (parse_task(t)[0] or "").lower() == "done":
+            continue
+        title = re.search(r"^title:(.*?)(?=^\S)", t, re.M | re.S); desc = re.search(r"DESCRIPTION:BEGIN -->(.*?)<!--", t, re.S)
+        if STEM_UPDATE.search((title.group(1) if title else "") + (desc.group(1) if desc else "")):
+            tids.append(tid)
+    try:
+        a = json.loads((pathlib.Path(cfg_path) if cfg_path else root / "docs/agent/stem-config.json").read_text()).get("stem_update", {}).get("approved")
+    except (OSError, ValueError, AttributeError):
+        a = None
+    ok = isinstance(a, dict) and isinstance(a.get("tag"), str) and a["tag"].strip() and re.fullmatch(r"[0-9a-f]{40}", str(a.get("sha", "")))
+    return [] if ok else tids
+
+
+def stem_update_msg(tids):
+    return (f"{', '.join(tids)} run(s) a STEM update: needs approval: ask the user for the tag and its commit SHA and record them in "
+            'docs/agent/stem-config.json as {"stem_update": {"approved": {"tag": "<tag>", "sha": "<40-hex>"}}} before the run')
+
+
 def sweep_probes(text):
     """Lines of the '## Usage probes' section: (id, task, ac, why, marker id). A sweep without the section yields nothing."""
     sec = re.search(rf"^{USAGE_PROBES}\s*$(.*?)(?=^## |\Z)", text, re.M | re.S)
@@ -3231,6 +3258,9 @@ def _sweep(args):
     envs = sweep_env_needs(body)
     if envs:
         print(f"{len(envs)} environment need(s) (E1..): check each in the environment the run uses and fix the gap or decide it with the user (skill tron, 'Environment check')")
+    su = stem_update_needs_approval(root, args.milestone, args.config)
+    if su:
+        print(stem_update_msg(su))
     cost = entry.get("cost_usd")
     print(f"sweep written: {out.relative_to(root)} ({n} open question(s); cost {cost if cost is not None else 'unknown'} USD)")
     print("next: answer the questions with the user (skill tron), tick them '[x]' with 'Answer: ...' at the start of its own line, commit the file, then run the check")
@@ -4382,6 +4412,9 @@ def check_milestone(root, milestone, cfg_path=None, smoke=True, uid=None):
                 if tid in open_ids and not (is_probe(acs.get(ac, "")) and PROBE.search(acs[ac]).group(1) == f"{tid}#{ac}"):
                     warns.append(f"{tid} AC#{ac} is kept as a usage probe ({sw.name} {uid}) but has no marker '[probe: {tid}#{ac}]': "
                                  f"append it to the AC before the run (ACs are frozen during it), or veto {uid} by removing the line")
+    su = stem_update_needs_approval(root, milestone, cfg_path)
+    if su:
+        fails.append(stem_update_msg(su))
     dirty = dirty_besides_drafts(root)
     if dirty:
         fails.append(f"working tree is not clean ({len(dirty)} change(s), first: {dirty[0].strip()[:80]})")

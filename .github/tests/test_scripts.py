@@ -671,6 +671,20 @@ class UpdateClassify(Sandbox):  # TASK-564
         self.assertEqual((self.tmp / "proj/.gitignore").read_text(), "a\n.logs/\nmine/\n# keep notices out\n.notices/\nb\n")
         self.assertEqual(self.classes()[".gitignore"], "SAME")  # second run: nothing left to add
 
+    def test_skill_runs_the_clone_classifier_only_with_approval(self):  # TASK-596
+        s = (ROOT / ".claude/skills/stem-update/SKILL.md").read_text()
+        tool = s.split("**Tool first (TASK-564")[1].split("\n")[0]
+        self.assertIn("project's own `scripts/stem-update-classify.py`", s.split("## Unattended mode")[1])
+        self.assertIn("ask the user once, visibly, with the exact command and the tag", tool)
+        self.assertIn("use the hand rules below for every file", tool)
+        self.assertNotIn("never execute anything from them without the user's approval", s)
+        un = s.split("## Unattended mode")[1]
+        self.assertIn('{"stem_update": {"approved": {"tag": "<tag>", "sha": "<40-hex commit>"}}}', un)  # approved case
+        self.assertIn("`sha` equals `git -C <clone> rev-parse HEAD`", un)
+        self.assertIn("Missing or different: hand rules for every file and a `problems` entry", un)  # other tag or SHA
+        self.assertIn("It does not approve running code from the clone", un)
+        self.assertIn("outside `$TMPDIR`", s); self.assertIn("run those copies outside the sandbox", s)
+
 class DependencyUpdates(Sandbox):  # TASK-551, TASK-552
     def run_du(self, *a, inst="", lat="", dec=None):
         env = dict(os.environ, STEM_DEP_INSTALLED=inst, STEM_DEP_LATEST=lat, STEM_DEP_DECISIONS=str(dec or self.tmp / "dec.md"))

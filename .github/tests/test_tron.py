@@ -2788,6 +2788,19 @@ class Check(unittest.TestCase):
         f.write_text(f.read_text().replace("- [ ] N1", "- [x] N1") + "  Resolved: AC#1 moved to TASK-9 outside m-9\n"); self.commit()
         r = self.check(); self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
+    def test_stem_update_task_needs_tag_and_sha_before_the_run(self):  # TASK-596
+        f = self.proj / "backlog/tasks/task-1 - x.md"
+        f.write_text(f.read_text().replace("title: t", "title: Run the stem-update skill to 2.7.0"))
+        r = self.sweep("# Sweep: m-9\n## Questions\n- none\n## Draft acceptance scenario\nrun it\n## Too large or not testable\n- none\n")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr); self.assertIn("TASK-1 run(s) a STEM update: needs approval", r.stdout)
+        self.commit(); self.fails_with("TASK-1 run(s) a STEM update: needs approval: ask the user for the tag and its commit SHA")
+        c = json.loads((self.proj / "docs/agent/stem-config.json").read_text())
+        c["stem_update"] = {"approved": {"tag": "v2.7.0", "sha": "abc"}}  # not a full SHA
+        (self.proj / "docs/agent/stem-config.json").write_text(json.dumps(c)); self.commit(); self.fails_with("needs approval")
+        c["stem_update"]["approved"]["sha"] = "a" * 40
+        (self.proj / "docs/agent/stem-config.json").write_text(json.dumps(c)); self.commit()
+        r = self.check(); self.assertEqual(r.returncode, 0, r.stdout + r.stderr); self.assertNotIn("STEM update", r.stdout)
+
     def test_split_out_command_moves_needs_user_acs_without_a_question(self):  # TASK-373
         self.task("TASK-1", acs="- [ ] #1 the GM edits initiative\n- [ ] #2 a player edits only their own character\n")
         self.task("TASK-2", acs="- [ ] #1 it feels right\n")
