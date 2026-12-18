@@ -623,6 +623,34 @@ class SandboxRepo(Sandbox):
         run(["git", "add", "-A"], self.repo); return run(["git", "commit", "-qm", msg], self.repo)
 
 
+class HandoffBudget(Sandbox):  # TASK-599: approved number of automatic handoffs (R-BATCHING)
+    def hb(self, *a):
+        return run([sys.executable, str(SCRIPTS / "handoff-budget.py"), "--config", str(self.tmp / "stem-config.json"), *a], self.tmp)
+
+    def test_no_entry_or_zero_only_proposes_and_keeps_other_keys(self):
+        r = self.hb("consume"); self.assertEqual(1, r.returncode); self.assertIn("propose only", r.stdout)
+        self.assertFalse((self.tmp / "stem-config.json").exists(), "consume without an entry must not create the file")
+        (self.tmp / "stem-config.json").write_text('{"tron": {"x": 1}}')
+        self.assertEqual("handoff budget: none\n", self.hb("show").stdout)
+        self.assertEqual(0, self.hb("set", "0", "TASK-1").returncode)
+        self.assertEqual(1, self.hb("consume").returncode)
+        self.assertEqual({"x": 1}, json.loads((self.tmp / "stem-config.json").read_text())["tron"])
+
+    def test_budget_two_allows_two_starts_then_stops(self):
+        self.assertEqual(0, self.hb("set", "2", "TASK-1", "TASK-2").returncode)
+        self.assertIn("2 left for TASK-1 TASK-2", self.hb("show").stdout)
+        r = self.hb("consume"); self.assertEqual(0, r.returncode); self.assertIn("authorized, 1 left", r.stdout)
+        r = self.hb("consume"); self.assertEqual(0, r.returncode); self.assertIn("authorized, 0 left", r.stdout)
+        r = self.hb("consume"); self.assertEqual(1, r.returncode); self.assertIn("propose only", r.stdout)
+        self.assertEqual(0, json.loads((self.tmp / "stem-config.json").read_text())["handoff_budget"]["remaining"])
+
+    def test_bad_arguments_change_nothing(self):
+        self.assertEqual(2, self.hb("set", "two", "TASK-1").returncode)
+        self.assertEqual(2, self.hb("set", "1", "x").returncode)
+        self.assertEqual(2, self.hb().returncode)
+        self.assertFalse((self.tmp / "stem-config.json").exists())
+
+
 class UserWaits(SandboxRepo):  # TASK-594: ACs marked [user] (R-LIFECYCLE 1.5), age from git
     def setup_waits(self):
         old = {**self.env, "GIT_COMMITTER_DATE": "2020-01-01T10:00:00Z", "GIT_AUTHOR_DATE": "2020-01-01T10:00:00Z"}
