@@ -3198,6 +3198,10 @@ def sweep_brief(root, milestone):
     parts = [f"# Planner brief: milestone {milestone}", "", f"## Vision ({vision})", read(vision) if vision else "(none)", "",
              "## Decision frame", read("docs/agent/DECISION_FRAME.md"), "", "## Invariants", read("docs/agent/INVARIANTS.md"), "",
              "## Precedents", read("docs/agent/PRECEDENTS.md"), "", *SWEEP_NOT_QUESTIONS, "",
+             "## Module map (docs/ARCHITECTURE.md)", read("docs/ARCHITECTURE.md") or "(empty)",
+             "Check the map against the milestone and source per planner.md (R-DESIGN). "
+             "Only for a missing or stale map in a project of about three modules or more, return a draft module overview "
+             "and any unresolved interface questions. Do not edit files.", "",
              "## Sandbox capabilities", *(f"- {k}: {v}" for k, v in SANDBOX_CAPABILITIES.items()), "", "## Tasks"]
     for tid, f in task_files(root).items():
         text = f.read_text()

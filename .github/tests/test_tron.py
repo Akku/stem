@@ -2758,6 +2758,44 @@ class Check(unittest.TestCase):
         return subprocess.run([sys.executable, str(TRON), "sweep", "--milestone", "m-9", "--root", str(self.proj)], capture_output=True, text=True,
                               env=dict(os.environ, STEM_TRON_KEEP_BRIEF=keep_brief))
 
+    def test_architecture_sweep(self):
+        # A read-only planner double responds to the actual brief, not to the test case name.
+        planner = self.tmp / "map_planner.py"
+        planner.write_text("""from pathlib import Path
+brief = Path('docs/agent/tron/brief-sweep-m-9.md').read_text()
+assert 'draft module overview' in brief and 'Do not edit files' in brief
+section = brief.split('## Module map (docs/ARCHITECTURE.md)')[1].split('Check the map')[0]
+modules = sorted(p.name for p in Path('src').iterdir())
+gap = any(name not in section for name in modules)
+print('# Sweep: m-9')
+print('## Questions')
+print('- [ ] Q1 (TASK-1) Which storage interface?' if gap else '- none')
+if gap:
+    print('## Draft module overview')
+    print(', '.join(modules) + ' (Q1)')
+""")
+        for name in ("billing", "storage", "catalog"):
+            folder = self.proj / "src" / name
+            folder.mkdir(parents=True)
+            (folder / "api.py").write_text("def load(): pass")
+        self.cfg(sweep=True, planner_cmd=[sys.executable, str(planner), "{prompt}"])
+        path = self.proj / "docs/ARCHITECTURE.md"
+        agent = (ROOT / ".claude/agents/planner.md").read_text()
+        self.assertIn("## Draft module overview", agent)
+        self.assertIn("omit this step", agent)
+        for names, gap in (([], True), (["billing", "catalog"], True), (["billing", "catalog", "storage"], False)):
+            if names:
+                path.write_text("\n".join(f"{n}: public load()" for n in names))
+            self.commit()
+            r = subprocess.run([sys.executable, str(TRON), "sweep", "--milestone", "m-9", "--root", str(self.proj), "--force"],
+                               capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            sweep = self.proj / "docs/agent/tron/SWEEP-m-9.md"
+            self.assertEqual("## Draft module overview" in sweep.read_text(), gap)
+            self.assertEqual(self.mod().sweep_open(sweep.read_text()), int(gap))
+            self.assertEqual(path.exists(), bool(names))
+            self.assertEqual(git(self.proj, "status", "--porcelain", "-uall", "--", ".", ":(exclude)docs/agent/tron/SWEEP-m-9.md").stdout, "")
+
     def test_sweep_removes_its_brief(self):  # TASK-563
         ok = "# Sweep: m-9\n## Questions\n- none\n## Draft acceptance scenario\nrun it\n## Too large or not testable\n- none\n"
         for text in (ok, "garbage"):  # success and a parse error

@@ -52,4 +52,6 @@ Escalate by role, not by raising the worker for everything. A small or local mod
 
 Label tasks requiring host-only files `host-data`. The sweep proposes a plan using the sandbox capabilities in its brief. Any unresolved label on open milestone work stops `check` and `run` before dispatch, including dry runs and resumes. See the Tron skill for resolution.
 
+For milestones spanning projects of about three or more modules the read-only planner checks the R-DESIGN module map during the sweep. A missing or outdated map produces a draft overview in the sweep with any interface decisions in the existing questions list.
+
 Keep-awake is off by default: `tron.keep_awake: true` or `run --keep-awake` starts `caffeinate -i -w <runner pid>` on macOS (no install needed; ends with the run); on other systems it is a no-op with one message line. Inside the Docker sandbox the container cannot keep the host awake: start the sandbox on the macOS host with `scripts/sandbox.sh start <name> --keep-awake` (or `STEM_KEEP_AWAKE=1`), which keeps the Mac awake while that container session lives. Idle sleep only: a closed lid still sleeps.

@@ -10,6 +10,11 @@ You are the planner of an unattended Tron mode run (`R-TRON`). You change no fil
 ## Input
 One brief file (path in the prompt): vision, decision frame, invariants, precedents and every open task of the milestone with its acceptance criteria (ACs) and labels. Read it first; read code only where a task's wording needs it.
 
+## Module map
+For projects with about three or more modules, compare the brief's map with the milestone, the source layout and relevant public interfaces (R-DESIGN). Read the full `docs/ARCHITECTURE.md` if the excerpt is incomplete. Check for missing modules, changed responsibilities or obsolete interfaces. With a current map or a smaller project, omit this step from the output.
+
+If the map is missing, empty or stale, append `## Draft module overview` to the sweep. State the observed gap and outline existing modules, purpose, public interfaces, review level and tests. Mark unknowns. Put unresolved interface decisions in `## Questions` with their task IDs and reference them in the draft. Propose no restructuring and write no files.
+
 ## What to find
 For each open task labelled `host-data`, use the sandbox capabilities in the brief. Under `## Environment needs` give an unchecked E line naming `host-data`, the affected criterion, a feasible way to preserve it and a non-sensitive check. Prefer an equivalent approved fixture when it proves the same thing. If that is impossible, say the run must stop and explain what must be completed on the host. Never read or transfer private data.
 
