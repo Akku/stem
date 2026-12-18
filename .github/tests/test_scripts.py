@@ -623,6 +623,31 @@ class SandboxRepo(Sandbox):
         run(["git", "add", "-A"], self.repo); return run(["git", "commit", "-qm", msg], self.repo)
 
 
+class UserWaits(SandboxRepo):  # TASK-594: ACs marked [user] (R-LIFECYCLE 1.5), age from git
+    def setup_waits(self):
+        old = {**self.env, "GIT_COMMITTER_DATE": "2020-01-01T10:00:00Z", "GIT_AUTHOR_DATE": "2020-01-01T10:00:00Z"}
+        self.task(1, status="In Progress", extra="- [ ] #1 Check on the phone [user]\n- [ ] #2 agent work")
+        self.task(3, status="Done", extra="- [ ] #1 old closed [user]")  # Done tasks do not count
+        run(["git", "add", "-A"], self.repo); run(["git", "commit", "-qm", "c0"], self.repo, old)
+
+    def waits(self, *a):
+        return run([sys.executable, "scripts/user-waits.py", *a], self.repo, self.env)
+
+    def test_fresh_wait_is_counted_but_session_start_stays_silent(self):
+        self.task(2, status="To Do", extra="- [ ] #1 approve the wording [user]\n- [x] #2 done [user]"); self.commit("c1")
+        self.assertRegex(self.waits().stdout, r"waiting on user \(ACs marked \[user\], R-LIFECYCLE 1\.5\): 1 ACs, oldest 0 days \(TASK-2 #1\), 0 older than 14 days")
+        self.assertEqual("", self.waits("--stale", "14").stdout)
+        self.assertNotIn("USER WAITS", run(["bash", "scripts/session-start.sh"], self.repo, {**self.env, "STEM_OFFLINE": "1"}).stdout)
+
+    def test_old_wait_reported_with_age_and_in_session_start(self):
+        self.setup_waits()
+        self.task(2, status="To Do", extra="- [ ] #1 approve the wording [user]")  # not committed yet: 0 days
+        r = self.waits()
+        self.assertRegex(r.stdout, r": 2 ACs, oldest \d{4} days \(TASK-1 #1\), 1 older than 14 days", r.stderr)
+        self.assertRegex(self.waits("--stale", "14").stdout, r"^USER WAITS: 1 AC\(s\) marked \[user\] wait longer than 14 days, oldest \d+ days \(TASK-1 #1\)")
+        self.assertIn("USER WAITS: 1 AC(s)", run(["bash", "scripts/session-start.sh"], self.repo, {**self.env, "STEM_OFFLINE": "1"}).stdout)
+
+
 class UpdateClassify(Sandbox):  # TASK-564
     MAN = "---\nname: {n}\npurpose: p\nwhen_useful: w\nversion: 1\nfiles:\n  - scripts/{n}.py\n---\n"
 

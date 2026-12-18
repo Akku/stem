@@ -124,6 +124,8 @@ Missing evidence should remain clearly open with a concrete continuation point.
 
 An AC that can only be proven by later real use may carry a usage probe (`[probe: <task>#<ac>]`, `docs/agent/PROBES.md`): the task may then close with that AC open, and the agent closes it with an evidence line when session start reports the probe as fired. Never for wording, design or decision approvals, which stay with the user.
 
+An AC that waits for an action only the user can take (a check on a device, real data, an approval) carries the marker `[user]` in its AC text, set when that becomes clear. Its age counts from the first commit that added that AC text; `scripts/user-waits.py` reports count and oldest age to the retro and one session-start line once an AC waits longer than 14 days (TASK-594). Then ask the user again, or record why it still waits.
+
 ### 1.6 Complete with evidence, not activity narration
 
 Use the repository's existing completion mechanism to record what changed and the evidence that supports completion. Prefer concise, reproducible evidence over long descriptions of everything the agent did.

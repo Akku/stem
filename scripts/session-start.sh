@@ -149,6 +149,8 @@ if [ -d backlog/tasks ]; then
 fi
 # waiting tasks whose outside event happened (fixed condition kinds only, see the script)
 [ -d backlog/tasks ] && [ -f scripts/wait-check.py ] && python3 scripts/wait-check.py 2>/dev/null
+# ACs marked [user] (R-LIFECYCLE 1.5): one line only when one waits longer than 14 days (TASK-594)
+[ -d backlog/tasks ] && [ -f scripts/user-waits.py ] && python3 scripts/user-waits.py --stale 14 2>/dev/null
 # usage probes (docs/agent/PROBES.md): open and fired ones
 pr=""; [ -z "$tron" ] && [ -d backlog/tasks ] && [ -f scripts/probe.py ] && pr=$(python3 scripts/probe.py report 2>/dev/null)
 case $pr in

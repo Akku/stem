@@ -73,6 +73,7 @@ commit_stats() {  # $1 = repo path, $2 = label
   if [ "${up:-0}" -gt 0 ]; then oldest=$(git -C "$1" log '@{u}..HEAD' --format=%ct | tail -1); age=$(( ( $(date +%s) - oldest ) / 86400 )); echo "$2: waiting on user: $up commit(s) not pushed, oldest $age day(s) (TASK-448)"; else echo "$2: waiting on user: no unpushed commits"; fi
 }
 commit_stats . "this repo"
+if [ -n "$py" ] && [ -f scripts/user-waits.py ]; then $py scripts/user-waits.py 2>/dev/null; fi   # TASK-594: ACs marked [user] (R-LIFECYCLE 1.5)
 meta=$(git log --since="$sincefull" --format=%s | grep -ciE '^handoff|handoff|sync|retro|release|stem-update|process' || true)
 echo "meta share of commits: $meta of $commits ($([ "$commits" -gt 0 ] && echo $((100*meta/commits)) || echo 0) %; method: subject mentions handoff, sync, retro, release, stem-update or process; the rest counts as product value; keyword-based, an indication)"
 if [ -n "$py" ] && [ -f scripts/retro-meta-split.py ]; then   # TASK-571: split by repository (harness/product), release and task size; baseline before the TASK-505 cuts: 39 % meta, 50 turns/task
