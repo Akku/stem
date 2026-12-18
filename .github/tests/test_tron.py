@@ -193,6 +193,18 @@ if v == "write":
     open("evaluator_wrote.txt", "w").write("x")
 if v == "write_tracked":
     open("scripts/t.py", "a").write("# tampered\\n")
+if v == "regenerate":  # TASK-591: the product run rewrites a tracked file (generator, build output, snapshot) and adds a new one
+    open("scripts/t.py", "a").write("# generated\\n"); open("generated.md", "w").write("new\\n")
+    import subprocess; subprocess.run(["git", "add", "scripts/t.py"], check=True)  # a staged rewrite is set aside too
+    v = "pass"
+if v in ("move_head", "new_branch", "set_config", "add_hook"):  # TASK-591: git state the product never touches stays damage
+    import subprocess
+    git = lambda *a: subprocess.run(["git", "-c", "user.name=e", "-c", "user.email=e@x", *a], check=True, capture_output=True)
+    if v == "move_head": git("commit", "-q", "--allow-empty", "-m", "TASK-1: evaluator commit")
+    if v == "new_branch": git("branch", "evaluator-branch")
+    if v == "set_config": git("config", "--local", "core.hooksPath", "/dev/null")
+    if v == "add_hook": os.makedirs(".git/hooks", exist_ok=True); open(".git/hooks/pre-commit", "w").write("exit 0\\n")
+    v = "pass"
 if v == "none":
     print("I looked at it and it seems fine."); sys.exit(0)
 if v == "limit":  # TASK-403: the session ran into --max-turns before its verdict
@@ -1690,11 +1702,50 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         self.assertFalse((self.proj / "evaluator_wrote.txt").exists())
         self.assertEqual(self.journal()["tasks"]["TASK-1"]["state"], "accepted")
 
-    def test_evaluator_that_changes_tracked_files_stops_the_run(self):
+    def test_evaluator_product_run_that_rewrites_tracked_files_gives_a_verdict_and_the_run_goes_on(self):  # TASK-591 AC#2
         self.with_evaluator("task")
-        self.evaluator_plan({"TASK-1": ["write_tracked"]})
-        r = self.tron("run", "--milestone", "m-1")
-        self.assertEqual(r.returncode, 4); self.assertIn("evaluator", self.journal()["aborted"])
+        self.evaluator_plan({"TASK-1": ["regenerate"]})
+        r = self.tron("run", "--milestone", "m-1", "--max-tasks", "1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        j = self.journal()
+        ev = [s for s in j["sessions"] if s["role"] == "evaluator"][0]["evaluator"]
+        self.assertEqual(ev["verdict"], "pass"); self.assertFalse(j.get("damage"))
+        self.assertEqual(ev["tracked_rewritten"], ["scripts/t.py"]); self.assertIn("artifacts_stash", ev)
+        self.assertEqual(j["tasks"]["TASK-1"]["state"], "accepted")
+        self.assertNotIn("generated", (self.proj / "scripts/t.py").read_text()); self.assertFalse((self.proj / "generated.md").exists())
+        self.assertIn("evaluator artifacts", git(self.proj, "stash", "list").stdout)
+        rep = next((self.proj / "docs/agent/tron").glob("REPORT-*.md")).read_text()
+        self.assertIn("Tracked files the product rewrote during an evaluator session", rep); self.assertIn("scripts/t.py", rep)
+
+    def test_evaluator_session_leaves_the_checkout_as_before_it(self):  # TASK-591 AC#2: HEAD, refs, status and diff around evaluate()
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import tron
+        from unittest import mock
+        self.with_evaluator("task"); git(self.proj, "add", "-A"); git(self.proj, "commit", "-qm", "evaluator config")
+        self.evaluator_plan({"TASK-1": ["regenerate"]})
+        state = lambda: [git(self.proj, *a).stdout for a in (["rev-parse", "HEAD"], ["for-each-ref"], ["status", "--porcelain", "--untracked-files=all"], ["diff", "HEAD"])]
+        before = state()
+        journal = {"run_id": "t1", "milestone": "m-1", "sessions": [], "tasks": {}}
+        env = dict(os.environ, PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}", **GIT_ENV, HOME=str(self.tmp), TRON_TEST_DIR=str(self.td))
+        with mock.patch.dict(os.environ, env, clear=True):
+            ev = tron.evaluate(self.proj, tron.load_config(self.proj), journal, self.tmp / "run-t1.json", "TASK-1",
+                               git(self.proj, "rev-parse", "HEAD").stdout.strip(), None, ["TASK-1"], "intent", None)
+        self.assertEqual(ev.get("verdict"), "pass", ev)
+        after = state()
+        after[1] = "\n".join(l for l in after[1].splitlines() if not l.endswith("refs/stash"))  # the named artifacts stash is the one new ref
+        after[2] = "".join(l for l in after[2].splitlines(True) if "docs/agent/tron/" not in l)  # runner output (brief, verdict), excluded from every check
+        self.assertEqual(after, [before[0], before[1].rstrip("\n"), before[2], before[3]])
+        self.assertIn("generated", git(self.proj, "stash", "show", "-p", "stash@{0}").stdout)
+
+    def test_evaluator_that_changes_git_state_stops_the_run(self):  # TASK-591 AC#3
+        for kind in ("move_head", "new_branch", "set_config", "add_hook"):
+            with self.subTest(kind=kind):
+                if kind != "move_head":
+                    self.setUp()
+                self.with_evaluator("task")
+                self.evaluator_plan({"TASK-1": [kind]})
+                r = self.tron("run", "--milestone", "m-1")
+                self.assertEqual(r.returncode, 4, r.stderr); self.assertIn("evaluator session for TASK-1 changed HEAD", self.journal()["aborted"])
 
     def test_review_parse_verdict_is_fail_closed(self):
         sys.path.insert(0, str(ROOT / "scripts"))

@@ -1365,15 +1365,21 @@ def write_brief(root, tron, journal, target, base, g, task_ids, intent, reduced=
     return path
 
 
-def tree_state(root):
-    """What an evaluator must not change: HEAD, branches, tracked content, hidden-edit flags."""
-    return (head(root), sorted(branch_refs(root).items()), git_ok(root, "diff", "HEAD", "--", ".", *EXCLUDE),
+def guard_state(root):
+    """Git state no evaluator or doctor session may change, whatever the product does: HEAD, branches, hidden-edit flags, local config, hooks."""
+    return (head(root), sorted(branch_refs(root).items()),
             [l for l in git_ok(root, "ls-files", "-v").splitlines() if l[:1].islower() or l[:1] == "S"],
             git_ok(root, "config", "--local", "--list"), sorted(str(p.relative_to(root)) + str(p.stat().st_mtime_ns) for p in (root / ".git/hooks").glob("*") if p.is_file()) if (root / ".git/hooks").is_dir() else [])
 
 
+def tree_state(root):
+    """guard_state plus the content of tracked files (diff against HEAD)."""
+    return guard_state(root) + (git_ok(root, "diff", "HEAD", "--", ".", *EXCLUDE),)
+
+
 def stash_artifacts(root, journal, target):
-    """Files the evaluator created by running the product (data, caches) are kept in a named stash, so the next gate sees a clean tree."""
+    """What running the product wrote into the checkout (new data and caches, tracked files a generator, build or snapshot rewrote)
+    is kept in a named stash, so the next gate sees the tree as before the session."""
     if not [l for l in git_ok(root, "status", "--porcelain", "--", ".", *EXCLUDE).splitlines() if l.strip()]:
         return None
     name = f"tron {journal['run_id']} evaluator artifacts {target}"
@@ -1408,14 +1414,23 @@ def evaluate(root, tron, journal, jpath, target, base, g, task_ids, intent, abor
             ends.append(entry["end_reason"])
         if not up:
             return {"unavailable": entry.get("retry_aborted") or "API unavailable after retries"}
-        if tree_state(root) != before:
-            return {"damage": f"evaluator session for {target} changed HEAD, branches or tracked files"}
+        # TASK-591: a product run may rewrite tracked files (generator, build output, snapshot): set aside like artifacts and named
+        # in the report; HEAD, branches, hidden-edit flags, local config and hooks stay damage
+        if guard_state(root) != before[:-1]:
+            return {"damage": f"evaluator session for {target} changed HEAD, branches, hidden-edit flags, git config or hooks"}
+        rewritten = [] if before[-1] else [l for l in git_ok(root, "diff", "--name-only", "--no-renames", "HEAD", "--", ".", *EXCLUDE).splitlines() if l]
+        if before[-1] and tree_state(root) != before:  # the tree had uncommitted edits before: a stash would take them too
+            return {"damage": f"evaluator session for {target} changed tracked files of a checkout that had uncommitted edits"}
         stash = stash_artifacts(root, journal, target)
+        if tree_state(root) != before:
+            return {"damage": f"evaluator session for {target}: the checkout could not be brought back to its state before the session"}
         expected = [f"AC#{n}" for i in task_ids[:1] for _, n, t in parse_task(task_files(root)[i].read_text())[1] if not is_probe(t)] if target != "milestone" else None
         verdict = parse_verdict(text, expected)
         entry["evaluator"] = {"target": target, "verdict": verdict["verdict"] if verdict else None}
         if stash:
             entry["evaluator"]["artifacts_stash"] = stash
+        if rewritten:
+            entry["evaluator"]["tracked_rewritten"] = rewritten[:20] + ([f"... {len(rewritten) - 20} more"] if len(rewritten) > 20 else [])
         if verdict:
             break
     none = not verdict
@@ -2159,6 +2174,10 @@ def build_report(root, journal, tron):
     bc = journal.get("brief_cut", {})
     out += [f"- Evaluator saw only part of the diff, so it is no independent review (R-REVIEW): " + ", ".join(f"{k} ({v})" for k, v in bc.items())
             + "; review these yourself when they carry a review trigger"] if bc else []
+    rw = [(s["evaluator"]["target"], s["evaluator"]["tracked_rewritten"], s["evaluator"].get("artifacts_stash")) for s in sess
+          if (s.get("evaluator") or {}).get("tracked_rewritten")]
+    out += ["- Tracked files the product rewrote during an evaluator session (set aside, the checkout was reset; "
+            "check whether the product should write them): " + "; ".join(f"{t}: {', '.join(f)} (stash '{st}')" for t, f, st in rw)] if rw else []
     ro = journal.get("reoffered", {})
     out += ["- Offered again after you released them (counted once, by the new outcome): " + ", ".join(
         f"{i} (earlier block: {clip(str(v[-1].get('reason', '')), 80)})" for i, v in ro.items())] if ro else []
