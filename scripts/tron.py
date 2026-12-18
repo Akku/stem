@@ -2361,7 +2361,7 @@ def host_data_blocks(root, milestone):
         m = re.search(r"^milestone: *(.+?) *$", text, re.M)
         if not m or m.group(1).strip("'\"") != milestone or "host-data" not in labels_of(text):
             continue
-        if parse_task(text)[0] == ST.done:
+        if parse_task(text)[0].lower() == ST.done.lower():
             continue
         blocks.append(f"{tid} (host-data): {SANDBOX_CAPABILITIES['host-data']}. Stop before launch. "
                       "Use sweep to plan an approved equivalent fixture or complete the task on the host. "
@@ -4336,9 +4336,13 @@ def environment_checks(root, tron, fails, warns):
         if required:
             # Use npm's semver without installing packages. Pass the range as data.
             node, npm = shutil.which("node"), shutil.which("npm")
-            js = ("const semver = require('module').createRequire(process.argv[1])('semver');"
-                  "process.exit(semver.satisfies(process.version, process.argv[2]) ? 0 : 1)")
-            if not node or not npm or sh([node, "-e", js, "--", os.path.realpath(npm), str(required)], root).returncode:
+            # Exit 2: semver not loadable (e.g. a volta/asdf/mise shim instead of npm's install); warn, do not reject.
+            js = ("let semver; try { semver = require('module').createRequire(process.argv[1])('semver'); } catch (e) { process.exit(2); }"
+                  "process.exit(semver.satisfies(process.version, process.argv[2], {includePrerelease: true}) ? 0 : 1)")
+            rc = sh([node, "-e", js, "--", os.path.realpath(npm), str(required)], root).returncode if node and npm else 1
+            if rc == 2:
+                warns.append(f"cannot load npm's semver next to {npm}; confirm by hand that Node satisfies engines.node {required}")
+            elif rc:
                 fails.append(f"cannot confirm Node satisfies engines.node {required} with npm's semver; check node and npm")
     if not fails:
         rc, _ = verify(root, tron)
@@ -4465,7 +4469,7 @@ def check_milestone(root, milestone, cfg_path=None, smoke=True, uid=None):
             continue
         remaining = [t for ticked, _, t in acs if not ticked]
         if remaining and ({"waiting", "tron-user"} & set(labels_of(text)) or
-                          all(re.search(r"\[user check\]|\(user check\)|^user check(?:\s*:|$)", t, re.I) for t in remaining)):
+                          all(re.search(r"\[user(?: check)?\]|\(user check\)|^user check(?:\s*:|$)", t, re.I) for t in remaining)):
             fails.append(f"{tid}: user-only task; split out user checks or move it outside the milestone")
         if not acs:
             fails.append(f"{tid}: no acceptance criteria")

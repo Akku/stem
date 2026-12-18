@@ -2,6 +2,7 @@
 """Fixture tests for scripts/tron.py (STEM maintenance only; run by stem-check.py or directly).
 A fake `backlog` CLI and a fake agent command stand in for the real ones; nothing calls a model."""
 import json, os, pathlib, re, select, shutil, subprocess, sys, tempfile, time, unittest
+import unittest.mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 TRON = ROOT / "scripts/tron.py"
@@ -2549,6 +2550,8 @@ class Check(unittest.TestCase):
             self.commit(); self.fails_with("split out user checks")
         self.task("TASK-1", acs="- [x] #1 done\n- [ ] #2 [user check] confirm\n")
         self.commit(); self.fails_with("user-only")
+        self.task("TASK-1", acs="- [ ] #1 [user] confirm on the device\n")  # R-LIFECYCLE 1.5 marker (TASK-594)
+        self.commit(); self.fails_with("user-only")
         self.task("TASK-1", acs="- [ ] #1 No user check required\n")
         self.commit(); self.assertEqual(self.check().returncode, 0)
         self.task("TASK-1", acs="- [ ] #1 code\n- [ ] #2 [user check] confirm\n")
@@ -2574,6 +2577,13 @@ class Check(unittest.TestCase):
         if shutil.which("node") and shutil.which("npm"):
             pkg.write_text('{"engines":{"node":">=12 <9999"}}')
             self.commit(); r = self.check(); self.assertEqual(r.returncode, 0, r.stdout)
+            shim = self.tmp / "shim"; shim.mkdir(exist_ok=True)  # npm resolving to a version-manager shim
+            (shim / "npm").write_text("#!/bin/sh\n"); (shim / "npm").chmod(0o755)
+            real = shutil.which
+            with unittest.mock.patch.object(shutil, "which", lambda n, *a, **k: str(shim / "npm") if n == "npm" else real(n, *a, **k)):
+                fails, warns = [], []
+                self.mod().environment_checks(self.proj, {"verify_cmd": [sys.executable, "-c", "pass"]}, fails, warns)
+            self.assertEqual(fails, []); self.assertTrue(any("cannot load npm's semver" in w for w in warns), warns)
 
     def test_multiple_sweep_entries_per_task(self):
         r = self.sweep("# Sweep: m-9\n## Questions\n- none\n## Environment needs\n"
