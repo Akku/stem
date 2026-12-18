@@ -75,7 +75,7 @@ fi
 
 # TASK-503: generated hook files must match their source. Checks the staged content (index), so an unstaged
 # regeneration does not count; skipped without tracked hooks-sync.py and HOOKS.md, or without python3.
-gen=(scripts/hooks/manifest.json scripts/hooks-sync.py .claude/settings.json .codex/hooks.json docs/agent/HOOKS.md dgpt.md)
+gen=(scripts/hooks/manifest.json scripts/hooks-sync.py .claude/settings.json .codex/hooks.json .deutschlandgpt/settings.json docs/agent/HOOKS.md dgpt.md)
 if ! git diff --cached --quiet -- "${gen[@]}" && git ls-files --error-unmatch scripts/hooks-sync.py docs/agent/HOOKS.md >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
   # TASK-597: an explicit template (macOS mktemp ignores TMPDIR for -d), fallback inside the git dir; never go on without a directory
   tbase=${TMPDIR:-/tmp}; tbase=${tbase%/}

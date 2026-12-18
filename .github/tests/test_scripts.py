@@ -738,6 +738,18 @@ class UpdateClassify(Sandbox):  # TASK-564
             self.assertTrue((p / f"docs/agent/modules/{off}/files/scripts/{off}.py").exists(), off)
         self.assertFalse((p / "dgpt.md").exists())
 
+    def test_dgpt_update_preserves_settings_and_skips_absent_adapter(self):
+        rel = ".deutschlandgpt/settings.json"
+        self.put("new", rel, (ROOT / rel).read_text())
+        self.put("proj", rel, '{"permissions":{"deny":["Bash(example)"]}}\n')
+        p = self.tmp / "proj" / rel
+        before = p.read_bytes()
+        self.assertEqual(self.classes("--apply")[rel], "SKIPPED-ADAPTER")
+        self.assertEqual(p.read_bytes(), before)
+        self.put("proj", "dgpt.md", "adapter\n")
+        self.assertEqual(self.classes("--apply")[rel], "GENERATED")
+        self.assertEqual(p.read_bytes(), before)
+
     def test_next_hint_names_only_off_or_new_modules(self):  # TASK-569
         self.put("new", "docs/agent/modules/on/files/scripts/on.py", "n2\n")  # archived file of an active module in the new version
         r2 = run([sys.executable, str(SCRIPTS / "stem-update-classify.py"), "--base", str(self.tmp / "old"), "--theirs", str(self.tmp / "new"),
@@ -2133,7 +2145,7 @@ class PreCommit(SandboxRepo):
         self.assertEqual(self.commit("new script with review").returncode, 0)
 
     def test_generated_hook_files_must_match_their_source_in_the_index(self):  # TASK-503
-        for f in (".claude/settings.json", ".codex/hooks.json", "docs/agent/HOOKS.md", "dgpt.md"):
+        for f in (".claude/settings.json", ".codex/hooks.json", ".deutschlandgpt/settings.json", "docs/agent/HOOKS.md", "dgpt.md"):
             (self.repo / f).parent.mkdir(parents=True, exist_ok=True); shutil.copy(ROOT / f, self.repo / f)
         run(["git", "config", "core.hooksPath", "scripts/githooks"], self.repo)
         self.assertEqual(self.commit("init").returncode, 0)
@@ -2150,7 +2162,7 @@ class PreCommit(SandboxRepo):
         self.assertEqual(self.commit("source and generated").returncode, 0)
 
     def gen_hook_change(self):  # stage a manifest change with regenerated files, so the generated-files check runs
-        for f in (".claude/settings.json", ".codex/hooks.json", "docs/agent/HOOKS.md", "dgpt.md"):
+        for f in (".claude/settings.json", ".codex/hooks.json", ".deutschlandgpt/settings.json", "docs/agent/HOOKS.md", "dgpt.md"):
             (self.repo / f).parent.mkdir(parents=True, exist_ok=True); shutil.copy(ROOT / f, self.repo / f)
         self.assertEqual(self.commit("init").returncode, 0)
         run(["git", "config", "core.hooksPath", "scripts/githooks"], self.repo)
@@ -2183,7 +2195,7 @@ class PreCommit(SandboxRepo):
         self.assertEqual(list((self.repo / ".git").glob("stem-precommit.*")), [])  # cleaned up by the trap
 
     def test_git_ignored_generated_hook_file_is_not_drift(self):  # TASK-568
-        for f in (".claude/settings.json", "docs/agent/HOOKS.md", "dgpt.md"):
+        for f in (".claude/settings.json", ".deutschlandgpt/settings.json", "docs/agent/HOOKS.md", "dgpt.md"):
             (self.repo / f).parent.mkdir(parents=True, exist_ok=True); shutil.copy(ROOT / f, self.repo / f)
         (self.repo / ".gitignore").write_text(".codex/\n")
         run(["git", "config", "core.hooksPath", "scripts/githooks"], self.repo)
@@ -2865,7 +2877,7 @@ class HooksSync(Sandbox):
     """Hook manifest and generator: the shipped config files come from the manifest; the user's own entries survive."""
     def project(self):
         p = self.tmp / "proj"; shutil.copytree(SCRIPTS, p / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
-        for f in (".claude/settings.json", ".codex/hooks.json", "docs/agent/HOOKS.md", "dgpt.md"):
+        for f in (".claude/settings.json", ".codex/hooks.json", ".deutschlandgpt/settings.json", "docs/agent/HOOKS.md", "dgpt.md"):
             (p / f).parent.mkdir(parents=True, exist_ok=True); shutil.copy(ROOT / f, p / f)
         return p
 
@@ -2901,9 +2913,31 @@ class HooksSync(Sandbox):
 
     def test_dgpt_md_is_not_recreated_when_the_project_has_none(self):  # TASK-565
         p = self.project(); (p / "dgpt.md").unlink()
+        settings = p / ".deutschlandgpt/settings.json"; settings.write_text('{"projectOwn":true}\n')
         self.assertEqual(self.sync(p, "--check").returncode, 0)
         self.assertEqual(self.sync(p).returncode, 0)
-        self.assertFalse((p / "dgpt.md").exists())
+        self.assertEqual(settings.read_text(), '{"projectOwn":true}\n')
+        settings.unlink()
+        self.assertEqual(self.sync(p).returncode, 0)
+        self.assertFalse((p / "dgpt.md").exists()); self.assertFalse(settings.exists())
+
+    def test_dgpt_hooks_repair_drift_and_preserve_user_settings(self):
+        p = self.project(); rel = ".deutschlandgpt/settings.json"; s = p / rel
+        shipped = json.loads((ROOT / rel).read_text())
+        self.assertEqual(set(shipped), {"hooks"})
+        self.assertEqual(set(shipped["hooks"]), {"SessionStart", "PreToolUse"})
+        user_hook = {"matcher": "Bash", "hooks": [{"type": "command", "command": "echo scripts/deny-guard.py"}]}
+        d = json.loads(s.read_text()); d["hooks"]["PreToolUse"][0]["matcher"] = "Read"
+        d["hooks"]["PreToolUse"].append(user_hook)
+        d["permissions"] = {"deny": ["Bash(example)"]}; d["projectOwn"] = True; s.write_text(json.dumps(d))
+        check = self.sync(p, "--check")
+        self.assertEqual(check.returncode, 1); self.assertIn(rel, check.stdout)
+        self.assertEqual(self.sync(p).returncode, 0)
+        shipped["hooks"]["PreToolUse"].append(user_hook)
+        self.assertEqual(json.loads(s.read_text()), {**shipped, "permissions": d["permissions"], "projectOwn": True})
+        self.assertEqual(self.sync(p, "--check").returncode, 0)
+        s.write_text('{bad json')
+        self.assertEqual(self.sync(p).returncode, 1); self.assertEqual(s.read_text(), '{bad json')
 
     def test_dgpt_md_is_generated_from_the_no_hook_lines(self):
         p = self.project(); d = p / "dgpt.md"; d.write_text(d.read_text() + "- hand-edited line\n")
@@ -2912,14 +2946,16 @@ class HooksSync(Sandbox):
         self.assertEqual(self.sync(p).returncode, 0)
         text = d.read_text(); self.assertEqual(text, (ROOT / "dgpt.md").read_text()); self.assertNotIn("hand-edited", text)
         m = json.loads((SCRIPTS / "hooks/manifest.json").read_text())
-        for g in m["guards"]:  # a guard with a DeutschlandGPT hook would need no line; none has one
-            if g.get("no_hook_line"): self.assertIn(g["no_hook_line"], text)
+        for g in m["guards"]:
+            if g.get("no_hook_line") and not g["wiring"].get("deutschlandgpt"):
+                self.assertIn(g["no_hook_line"], text)
+        self.assertIn("If no startup report arrives", text)
         self.assertIn("`AGENTS.md`", text); self.assertLess(len(d.read_bytes()), 1536)
 
     def test_matrix_lists_every_guard_and_marks_missing_hooks(self):
         m = json.loads((SCRIPTS / "hooks/manifest.json").read_text()); doc = (ROOT / "docs/agent/HOOKS.md").read_text()
         for g in m["guards"]: self.assertIn("`%s`" % g["script"], doc)
-        self.assertIn("no hook", doc); self.assertIn("one user run on 2026-11-11", doc)
+        self.assertIn("no hook", doc); self.assertIn("Desktop 0.17.1", doc)
 
 
 class ModuleTests(Sandbox):

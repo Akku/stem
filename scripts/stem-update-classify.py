@@ -22,11 +22,11 @@ import argparse, collections, json, pathlib, re, shutil, subprocess, sys, tempfi
 OWNED_DIRS = ("scripts/", ".claude/skills/", ".claude/agents/", "docs/agent/stacks/")
 OWNED_FILES = {"docs/agent/OPERATING_MODEL.md", "docs/agent/ADVANCED.md", "docs/agent/AC_PROFILES.md", "docs/agent/CODEX.md",
                "docs/agent/PORT_CHECK.md", "docs/agent/PROBES.md", "docs/agent/retro-steps.json", "docs/agent/retro-topics.json",
-               "docs/agent/RETRO_TOPICS.md", "docs/agent/model-classes.json", "dgpt.md", ".gitattributes"}
+               "docs/agent/RETRO_TOPICS.md", "docs/agent/model-classes.json", "dgpt.md", ".deutschlandgpt/settings.json", ".gitattributes"}
 MIXED = {"AGENTS.md", "CLAUDE.md", ".claude/settings.json", ".gitignore"}
-GENERATED = {"docs/agent/HOOKS.md", ".codex/hooks.json", "dgpt.md"}
+GENERATED = {"docs/agent/HOOKS.md", ".codex/hooks.json", "dgpt.md", ".deutschlandgpt/settings.json"}
 SYMLINKS = {".agents/skills", ".deutschlandgpt/skills"}
-ADAPTERS = {"dgpt.md"}  # opt-in instruction files: a project without one skipped that adapter (TASK-565)
+ADAPTERS = {"dgpt.md": "dgpt.md", ".deutschlandgpt/settings.json": "dgpt.md"}  # opt-in instruction files: a project without one skipped that adapter (TASK-565)
 PROJECT_OWNED_UNDER_SCRIPTS = ("scripts/local/",)
 
 
@@ -143,7 +143,7 @@ def classify(new, old, project):
             if rel.endswith("/MODULE.md"): pass
             elif rel.endswith("INDEX.md"): rows.append(dict(path=rel, cls="MIXED", note="project's module status")); continue
             else: continue
-        if rel in GENERATED and rel in ADAPTERS and not (project / rel).exists():
+        if rel in ADAPTERS and not (project / ADAPTERS[rel]).exists():
             rows.append(dict(path=rel, cls="SKIPPED-ADAPTER", note="project has none; hooks-sync leaves it out")); continue
         if rel in GENERATED:
             rows.append(dict(path=rel, cls="GENERATED", note="written by scripts/hooks-sync.py")); continue

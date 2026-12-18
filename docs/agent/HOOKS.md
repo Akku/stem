@@ -5,10 +5,10 @@ Read when adding an agent, when a hook API changed, or in the `port-check` skill
 
 | Guard | Purpose | Claude Code | Codex | DeutschlandGPT Code | Without a hook |
 | --- | --- | --- | --- | --- | --- |
-| `scripts/session-start.sh` | State summary at the start of a session | `SessionStart` on `^(startup\|clear)$` | `SessionStart` on `^(startup\|clear)$` | no hook | instruction: the agent runs the script itself (AGENTS.md, Session start) |
+| `scripts/session-start.sh` | State summary at the start of a session | `SessionStart` on `^(startup\|clear)$` | `SessionStart` on `^(startup\|clear)$` | `SessionStart` on `startup` | instruction: the agent runs the script itself (AGENTS.md, Session start) |
 | `scripts/context-check.py` | Notice when the context is large and a new session is due | `UserPromptSubmit` and `PostToolUse` | `UserPromptSubmit` and `PostToolUse` on `^(Bash\|apply_patch)$` | no hook | scripts/run.sh prints the notice after a run when the session log is found; else instruction: core rule 9 |
 | `scripts/large-read-warn.py` | Warning before a whole-file read of a large file | `PreToolUse` on `Read\|Bash` | `PreToolUse` on `^Bash$` | no hook | instruction: read files over 8 KB in parts; command output goes through scripts/run.sh |
-| `scripts/deny-guard.py` | No destructive git command, no skipped git hooks, no read of .env files or SSH keys | no hook | `PreToolUse` on `^Bash$` | no hook | Claude Code: deny rules in .claude/settings.json (same list); elsewhere pre-push hook and core rules 6 and 8 |
+| `scripts/deny-guard.py` | No destructive git command, no skipped git hooks, no read of .env files or SSH keys | no hook | `PreToolUse` on `^Bash$` | `PreToolUse` on `Bash` | Claude Code: deny rules in .claude/settings.json (same list); elsewhere pre-push hook and core rules 6 and 8 |
 | `scripts/detach-reminder.py` | Reminder to detach a session started for a handoff; says keep linked when the brief makes it report back (Claude desktop app only) | `PostToolUse` on `mcp__ccd_session__start_session` | no hook | no hook | not applicable outside the Claude desktop app |
 | `scripts/task-links.py` | TASK-n, DRAFT-n, doc-n and decision-n in the shown reply become clickable links to the Backlog.md browser (else to the file); display only. Verified in the terminal CLI (`claude -p`, TASK-493); in the Claude desktop app (Code tab) the hook runs and the links appear (user, 2026-12-02; the 2026-11-30 probe TASK-494 saw the hook run but no links, and in one session links stayed away at times, cause open: use STEM_TASK_LINKS_LOG, TASK-524, to investigate) | `MessageDisplay` | no hook | no hook | not applicable: other agents have no display hook; the agent may still write links itself |
 | `scripts/githooks/pre-commit` | No secrets, source documents or half-finished Done tasks in a commit | git hook | git hook | git hook | git hook, the same for every agent (core.hooksPath, set at setup) |
@@ -19,7 +19,7 @@ Read when adding an agent, when a hook API changed, or in the `port-check` skill
 
 - **Claude Code:** daily use.
 - **Codex:** CLI 0.166.0 (2026-11-11): the large-read note reached the model and the deny guard stopped the command. Desktop (ChatGPT app 26.1111.71704, embedded CLI 0.169.1, STEM 1.19.0, 2026-11-19): two fresh conversations received SessionStart output after the first needed the fallback. UserPromptSubmit delivered a context notice and PreToolUse blocked a destructive Git command. The user identified one fresh conversation as an automatic handoff. CLI 0.166.0 (2026-12-14): synthetic PostToolUse receipts reached the model after Bash and apply_patch (TASK-581). See the product CODEX.md for limits.
-- **DeutschlandGPT Code:** one user run on 2026-11-11 (STEM 1.18.0, macOS): `dgpt.md` followed, session start run by the agent, skills found, tasks taken to Done, handoff through the fallback; the read-in-parts line and destructive commands were not tested; the app documents no hooks.
+- **DeutschlandGPT Code:** Desktop 0.17.1 on macOS: the isolated TASK-587 trial confirmed startup context, a pre-tool denial and a successful harmless control. Project hooks require folder trust and explicit file approval.
 
 ## Project choices
 

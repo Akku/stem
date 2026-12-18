@@ -15,6 +15,8 @@ import json, pathlib, re, sys
 TEMPLATES = {
     ("claude-code", "sh"): 'cd "$CLAUDE_PROJECT_DIR" && bash "$CLAUDE_PROJECT_DIR/{s}"',
     ("claude-code", "py"): 'for p in python3 python "py -3"; do $p -c "import sys; sys.exit(sys.version_info[0] < 3)" 2>/dev/null && {{ $p "$CLAUDE_PROJECT_DIR/{s}" 2>/dev/null; break; }}; done; true',
+    ("deutschlandgpt", "sh"): 'bash {s}',
+    ("deutschlandgpt", "py"): 'python3 -B {s}',
     ("codex", "sh"): 'root="$(git rev-parse --show-toplevel)" && cd "$root" && bash {s}',
     ("codex", "py"): 'root="$(git rev-parse --show-toplevel)" && cd "$root" && python3 {s} 2>/dev/null; true',
 }
@@ -45,9 +47,13 @@ def build(existing, manifest, agent):
             entry = {"matcher": w["matcher"]} if w.get("matcher") else {}
             entry["hooks"] = [{"type": "command", "command": TEMPLATES[(agent, kind)].format(s=g["script"])}]
             hooks.setdefault(w["event"], []).append(entry)
+    generated = {event: {h["command"] for entry in entries for h in entry["hooks"]} for event, entries in hooks.items()}
     for event, entries in (existing.get("hooks") or {}).items():  # then what the user added
         for e in entries if isinstance(entries, list) else []:
-            keep = [h for h in e.get("hooks", []) if not owned(str(h.get("command", "")), scripts)]
+            if agent == "deutschlandgpt":
+                keep = [h for h in e.get("hooks", []) if str(h.get("command", "")) not in generated.get(event, ())]
+            else:
+                keep = [h for h in e.get("hooks", []) if not owned(str(h.get("command", "")), scripts)]
             if keep: hooks.setdefault(event, []).append({**e, "hooks": keep})
     out = {k: v for k, v in existing.items() if k != "hooks"}
     if hooks: out["hooks"] = hooks
@@ -95,8 +101,20 @@ def main(argv):
     drift = []
     for key, a in manifest["agents"].items():
         if not a.get("file") or a["file"] in skip: continue
+        if a.get("instructions") and (a["instructions"]["file"] in skip or not (root / a["instructions"]["file"]).exists()): continue
         path = root / a["file"]
-        existing = load(path)
+        if key == "deutschlandgpt" and path.exists():
+            try:
+                existing = json.loads(path.read_text())
+                if not isinstance(existing, dict): raise ValueError("expected an object")
+                hook_groups = existing.get("hooks", {})
+                if not isinstance(hook_groups, dict) or any(not isinstance(entries, list) for entries in hook_groups.values()):
+                    raise ValueError("expected hook event lists")
+            except (OSError, ValueError) as exc:
+                print(f"hooks-sync: cannot read {a['file']}: {exc}", file=sys.stderr)
+                return 1
+        else:
+            existing = load(path)
         want = build(existing, manifest, key)
         if want == existing and path.exists(): continue
         drift.append(a["file"])

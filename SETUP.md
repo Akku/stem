@@ -11,6 +11,8 @@ The ZIP route sometimes loses hidden folders (names starting with a dot are hidd
 
 For Codex, check that `.codex/hooks.json` exists when the adapter is installed. Explain that trusting a folder alone does not activate its hooks. Offer the CLI review path in `docs/agent/CODEX.md`. Report unconfirmed hooks as unverified, never grant trust for the user, and continue with the manual session and context checks if needed.
 
+If using DeutschlandGPT Code, check for `.deutschlandgpt/settings.json` too. `dgpt.md` explains how to review and approve its native hooks and how to proceed without them. Leave the approval to the user.
+
 ## 1. Understand STEM (≈2 min, do not read everything)
 Read only `AGENTS.md`. Other files are loaded on demand by rule ID. Skills live in `.claude/skills/*/SKILL.md`; Claude Code reads that folder, Codex via the symlink `.agents/skills`, DeutschlandGPT Code via `.deutschlandgpt/skills` (its instruction file `dgpt.md` points to `AGENTS.md`), others read the file directly.
 

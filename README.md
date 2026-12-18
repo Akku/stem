@@ -65,7 +65,7 @@ Answer the agent's questions and approve installation steps as needed. It sets u
 <details>
 <summary>Agent and platform test status</summary>
 
-Claude Code is tested in real use. Automated Codex CLI trials covered setup, skill discovery, alignment, task completion and context warnings with simulated token counts. Desktop trials on macOS covered setup and selected hooks. Codex Cloud and automatic recovery from a full context window remain unverified. See [Codex mechanics](docs/agent/CODEX.md) for prerequisites, session start, sandbox access and the context-warning fallback. DeutschlandGPT Code has an adapter (`dgpt.md`, skills link) written from its documentation and tested in one real run (macOS, setup, first tasks, handoff); that app runs no STEM hooks, so the guards exist there only as instructions.
+Claude Code is tested in real use. Automated Codex CLI trials covered setup, skill discovery, alignment, task completion and context warnings with simulated token counts. Desktop trials on macOS covered setup and selected hooks. Codex Cloud and automatic recovery from a full context window remain unverified. See [Codex mechanics](docs/agent/CODEX.md) for prerequisites, session start, sandbox access and the context-warning fallback. DeutschlandGPT Code supports native startup and shell guard hooks in trusted projects after explicit file approval. The hook interface was tested on Desktop 0.17.1 on macOS; see [Hooks and guards](docs/agent/HOOKS.md).
 
 macOS is tested. On other systems, agents or models the `port-check` skill adapts STEM as an overlay, measures it and reports the result (offered at session start).
 
