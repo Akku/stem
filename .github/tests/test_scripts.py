@@ -679,7 +679,7 @@ class UpdateClassify(Sandbox):  # TASK-564
         self.assertIn("use the hand rules below for every file", tool)
         self.assertNotIn("never execute anything from them without the user's approval", s)
         un = s.split("## Unattended mode")[1]
-        self.assertIn('{"stem_update": {"approved": {"tag": "<tag>", "sha": "<40-hex commit>"}}}', un)  # approved case
+        self.assertIn('{"stem_update": {"approved": {"release_tag": "<tag>", "sha": "<40-hex commit>"}}}', un)  # approved case
         self.assertIn("`sha` equals `git -C <clone> rev-parse HEAD`", un)
         self.assertIn("Missing or different: hand rules for every file and a `problems` entry", un)  # other tag or SHA
         self.assertIn("It does not approve running code from the clone", un)

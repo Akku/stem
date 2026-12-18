@@ -3091,13 +3091,13 @@ def stem_update_needs_approval(root, milestone, cfg_path=None):
         a = json.loads((pathlib.Path(cfg_path) if cfg_path else root / "docs/agent/stem-config.json").read_text()).get("stem_update", {}).get("approved")
     except (OSError, ValueError, AttributeError):
         a = None
-    ok = isinstance(a, dict) and isinstance(a.get("tag"), str) and a["tag"].strip() and re.fullmatch(r"[0-9a-f]{40}", str(a.get("sha", "")))
+    ok = isinstance(a, dict) and isinstance(a.get("release_tag"), str) and a["release_tag"].strip() and re.fullmatch(r"[0-9a-f]{40}", str(a.get("sha", "")))
     return [] if ok else tids
 
 
 def stem_update_msg(tids):
     return (f"{', '.join(tids)} run(s) a STEM update: needs approval: ask the user for the tag and its commit SHA and record them in "
-            'docs/agent/stem-config.json as {"stem_update": {"approved": {"tag": "<tag>", "sha": "<40-hex>"}}} before the run')
+            'docs/agent/stem-config.json as {"stem_update": {"approved": {"release_tag": "<tag>", "sha": "<40-hex>"}}} before the run')
 
 
 def sweep_probes(text):

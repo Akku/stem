@@ -2795,7 +2795,7 @@ class Check(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr); self.assertIn("TASK-1 run(s) a STEM update: needs approval", r.stdout)
         self.commit(); self.fails_with("TASK-1 run(s) a STEM update: needs approval: ask the user for the tag and its commit SHA")
         c = json.loads((self.proj / "docs/agent/stem-config.json").read_text())
-        c["stem_update"] = {"approved": {"tag": "v2.7.0", "sha": "abc"}}  # not a full SHA
+        c["stem_update"] = {"approved": {"release_tag": "v2.7.0", "sha": "abc"}}  # not a full SHA
         (self.proj / "docs/agent/stem-config.json").write_text(json.dumps(c)); self.commit(); self.fails_with("needs approval")
         c["stem_update"]["approved"]["sha"] = "a" * 40
         (self.proj / "docs/agent/stem-config.json").write_text(json.dumps(c)); self.commit()
