@@ -291,7 +291,7 @@ Backlog tasks remain the independent units of intent, acceptance, status, and tr
 
 One agent context MAY process a batch of related tasks when reusing shared context is expected to save more cost than context growth and coordination introduce.
 
-**Offer batches proactively.** The agent, not the user, notices batch opportunities: after finishing a task, at session start and whenever the user asks what to do next, compare the ready tasks against the criteria below. If a batch fits, offer it in one message (task IDs and order, shared context, verification approach, split conditions) and ask for approval; the user should never have to know the concept to benefit from it.
+**Offer batches proactively.** The agent, not the user, notices batch opportunities: after finishing a task, at session start and whenever the user asks what to do next, compare the ready tasks against the criteria below. If a batch fits, offer it in one message (task IDs and order, shared context, verification approach, split conditions) and ask for approval; the user should never have to know the concept to benefit from it. **Context notice already given in this session (TASK-600):** then every batch offer includes the handoff as the recommended option (start in a fresh session, with the handoff budget below); never offer the batch alone.
 
 Batching is useful when most of the following are true:
 
