@@ -757,7 +757,7 @@ class UpdateClassify(Sandbox):  # TASK-564
 
     def test_skill_runs_the_clone_classifier_only_with_approval(self):  # TASK-596
         s = (ROOT / ".claude/skills/stem-update/SKILL.md").read_text()
-        tool = s.split("**Tool first (TASK-564")[1].split("\n")[0]
+        tool = s.split("**Tool first:**")[1].split("\n")[0]
         self.assertIn("project's own `scripts/stem-update-classify.py`", s.split("## Unattended mode")[1])
         self.assertIn("ask the user once, visibly, with the exact command and the tag", tool)
         self.assertIn("use the hand rules below for every file", tool)
