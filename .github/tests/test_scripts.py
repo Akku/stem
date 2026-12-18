@@ -644,6 +644,15 @@ class HandoffBudget(Sandbox):  # TASK-599: approved number of automatic handoffs
         r = self.hb("consume"); self.assertEqual(1, r.returncode); self.assertIn("propose only", r.stdout)
         self.assertEqual(0, json.loads((self.tmp / "stem-config.json").read_text())["handoff_budget"]["remaining"])
 
+    def test_broken_config_exits_3_and_mode_is_kept(self):
+        c = self.tmp / "stem-config.json"
+        c.write_text("{broken"); self.assertEqual(3, self.hb("consume").returncode)
+        c.write_text("[1]"); self.assertEqual(3, self.hb("show").returncode)
+        self.assertEqual(2, run([sys.executable, str(SCRIPTS / "handoff-budget.py"), "show", "--config"], self.tmp).returncode)
+        c.write_text("{}"); os.chmod(c, 0o640)
+        self.assertEqual(0, self.hb("set", "1").returncode)  # a single handoff without batch tasks
+        self.assertEqual(0o640, os.stat(c).st_mode & 0o777)
+
     def test_bad_arguments_change_nothing(self):
         self.assertEqual(2, self.hb("set", "two", "TASK-1").returncode)
         self.assertEqual(2, self.hb("set", "1", "x").returncode)
