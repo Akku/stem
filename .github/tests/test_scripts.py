@@ -256,6 +256,28 @@ class ContextReport(Sandbox):
         r = self.report([typed, text, res, assistant("m", 1)], "--brief")
         self.assertIn("user_msgs=2", r.stdout)
 
+    def test_brief_notices_followed_and_not_followed(self):
+        # TASK-593: a notice is followed when no later commit names a task outside the first post-notice commit's ids
+        def commit(msg, i): return assistant("m", 1, content=[{"type": "tool_use", "id": i, "name": "Bash", "input": {"command": "git commit -m \"%s\"" % msg}}])
+        notice = {"type": "user", "timestamp": "2026-10-20T10:00:00Z", "message": {"content": [{"type": "tool_result", "tool_use_id": "x",
+                  "content": "CONTEXT NOTICE (run.sh): the context holds about 140k tokens (threshold 130k)"}]}}
+        hook = {"type": "attachment", "timestamp": "2026-10-20T10:00:00Z", "attachment": {"content": "CONTEXT NOTICE (hook): the context holds about 150k tokens"}}
+        d = self.tmp / "transcripts"; d.mkdir()
+        write_jsonl(d / "a1.jsonl", [commit("TASK-1: a", "1"), notice, commit("TASK-2, TASK-3: b", "2"), commit("TASK-3: c", "3")])  # followed
+        write_jsonl(d / "b2.jsonl", [hook, commit("TASK-4: a", "4"), commit("TASK-5: next task", "5")])  # not followed
+        write_jsonl(d / "c3.jsonl", [assistant("m", 1, content=[{"type": "text", "text": "CONTEXT NOTICE (hook): the context holds about 1k"}])])  # quoted, no notice
+        r = run([sys.executable, str(SCRIPTS / "context-report.py"), "--brief", str(d)], self.tmp)
+        self.assertIn("notices=2 notices_followed=1", r.stdout)
+
+    def test_brief_cache_read_median_and_largest_session_share(self):
+        def sess(cr):
+            a = assistant("m", 1); a["message"]["usage"]["cache_read_input_tokens"] = cr; return [a]
+        d = self.tmp / "transcripts"; (d / "c3" / "subagents").mkdir(parents=True)
+        for name, cr in (("a1", 100), ("b2", 300), ("c3", 600)): write_jsonl(d / (name + ".jsonl"), sess(cr))
+        write_jsonl(d / "c3" / "subagents" / "agent.jsonl", sess(9000))  # subagents do not count as sessions here
+        r = run([sys.executable, str(SCRIPTS / "context-report.py"), "--brief", str(d)], self.tmp)
+        self.assertIn("cache_read_median_session=300 top_session_share=60 ", r.stdout)
+
     def test_since_unparsable_stops(self):
         r = self.report([assistant("m", 1)], "--since", "yesterday")
         self.assertNotEqual(0, r.returncode)
