@@ -850,10 +850,13 @@ def scan_placeholders(root, base):
     return hits
 
 
-def verify(root, tron, full=False):
-    """(exit code, last 40 lines); full=True returns the whole output instead (for parsing failing test names)."""
+def verify(root, tron, full=False, timeout=None):
+    """(exit code, last 40 lines); full=True returns the whole output instead (for parsing failing test names).
+    timeout (seconds): exit code 124 when exceeded (TASK-604, used by check)."""
     try:
-        r = subprocess.run(tron["verify_cmd"], cwd=root, capture_output=True, text=True)
+        r = subprocess.run(tron["verify_cmd"], cwd=root, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return 124, f"verify_cmd timed out after {timeout}s"
     except OSError as e:
         return 127, f"verify_cmd could not start: {e}"
     out = ((r.stdout or "") + (r.stderr or "")).strip()
@@ -4345,8 +4348,11 @@ def environment_checks(root, tron, fails, warns):
             elif rc:
                 fails.append(f"cannot confirm Node satisfies engines.node {required} with npm's semver; check node and npm")
     if not fails:
-        rc, _ = verify(root, tron)
-        if rc:
+        limit = tron.get("verify_timeout", 1800)  # TASK-604: a hanging baseline must not hang check
+        rc, _ = verify(root, tron, timeout=limit)
+        if rc == 124:
+            fails.append(f"baseline verify_cmd did not finish within {limit}s (tron.verify_timeout); check for a hanging test")
+        elif rc:
             fails.append(f"baseline verify_cmd failed (exit {rc}); inspect the verification log before starting")
 
 

@@ -2560,6 +2560,9 @@ class Check(unittest.TestCase):
     def test_environment_preflight(self):
         self.cfg(verify_cmd=[sys.executable, "-c", "exit(7)"])
         self.commit(); self.fails_with("baseline verify_cmd failed (exit 7)")
+        self.cfg(verify_cmd=[sys.executable, "-c", "import time; time.sleep(30)"], verify_timeout=1)  # TASK-604
+        self.commit(); t0 = time.time(); self.fails_with("did not finish within 1s")
+        self.assertLess(time.time() - t0, 20)
         self.cfg(worker_cmd=["claude", "--allowedTools", "Bash(git log:*)"])
         self.commit()
         r = self.check(env={"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.bareRepository", "GIT_CONFIG_VALUE_0": "explicit"})
