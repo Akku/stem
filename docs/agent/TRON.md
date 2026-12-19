@@ -40,7 +40,7 @@ Applies when session start prints the Tron mode line (`STEM_TRON=1`). An unatten
 | Role | Tier |
 | --- | --- |
 | Intent work, planner, Doctor, unattended retro (analysis), evaluator at milestone end | top |
-| Worker, repair session, per-task evaluator (not below the worker), retro changes | mid, medium effort |
+| Worker, repair session, per-task evaluator (not below the worker), retro changes | mid, high effort |
 | Runner, gate, report, placeholder scan | none (scripts) |
 
 Escalate by role, not by raising the worker for everything. A small or local model is never worker, evaluator or acceptance.
