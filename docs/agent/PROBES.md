@@ -44,7 +44,8 @@ Exactly these three keys: no content, paths of user data, user or machine names 
 
 ## Commands (scripts/probe.py)
 - `fire <id> --at <loc>`: append a line (see above).
-- `report`: one line for session start, `probes: N open, M fired (<ids>)`, nothing when there are none. A fired probe is the agent's cue to close it.
+- `report`: one line for session start, `probes: N open, M fired (<ids>)`, nothing when there are none. A fired probe is the agent's order to close it now (not a hint): evidence line, tick the AC, remove marker and call in the same commit.
+- `stray`: one line for session start and a notice from `check-backlog.sh` for each `probe.py fire` call in tracked code (backlog, docs, .github excluded) whose AC is closed or has no marker: remove the call so productive code stays free of probes (TASK-616). Silent when there are none.
 - `orphans`: the list the retro uses.
 
 ## Pre-commit allowance

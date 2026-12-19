@@ -3,6 +3,7 @@
   probe.py fire <TASK-n#k> --at <location>   append a line to docs/agent/probes.jsonl; never fails the caller;
                                              writes nothing when STEM_TEST=1, CI or STEM_TRON=1 is set (test and Tron runs never confirm)
   probe.py report                            one line for session start: 'probes: N open, M fired (ids)'; silent without probes
+  probe.py stray                             probe calls in tracked code whose AC is closed or has no marker (leftovers to remove; TASK-616)
   probe.py orphans [--sessions N]            open probes older than N sessions (default 10; session = distinct commit date after the marker was added)
 Log line keys: id, ts, at (no content). Probes are unchecked ACs with '[probe: <task>#<ac>]' in the Acceptance Criteria section."""
 import datetime, json, os, pathlib, re, subprocess, sys
@@ -75,14 +76,31 @@ def open_probes(base):
     return out
 
 
+def stray(base):
+    """[(probe id, file)] for 'probe.py fire <id>' calls in tracked code (backlog, docs and .github excluded) whose id has no unchecked AC with a marker."""
+    r = subprocess.run(["git", "grep", "-n", "-E", rf"probe\.py fire {ID}[ \"']", "--", ".", ":!backlog", ":!docs", ":!.github"], capture_output=True, text=True, cwd=base)
+    live = {i for i, _ in open_probes(base)}
+    out = []
+    for ln in r.stdout.splitlines():
+        m = re.match(rf"([^:]+):\d+:.*?probe\.py fire ({ID})", ln)
+        if m and m.group(2) not in live and m.group(1) != "scripts/probe.py": out.append((m.group(2), m.group(1)))
+    return out
+
+
 def report(base):
     probes = open_probes(base)
     if not probes: return 0
     done = fired_ids(base)
     fired = [i for i, _ in probes if i in done]
     msg = f"probes: {len(probes) - len(fired)} open, {len(fired)} fired"
-    msg += f" ({', '.join(fired)}): check the log line, add the evidence line, close the AC, remove marker and probe call (docs/agent/PROBES.md)" if fired else " (docs/agent/PROBES.md)"
+    msg += f" ({', '.join(fired)}): close now: check the log line, add the evidence line, close the AC, remove marker and probe call in the same commit (docs/agent/PROBES.md)" if fired else " (docs/agent/PROBES.md)"
     print(msg)
+    return 0
+
+
+def stray_report(base):
+    left = stray(base)
+    if left: print(f"probes: {len(left)} probe call(s) without an open probe AC ({', '.join(f'{i} in {f}' for i, f in left)}): the AC is closed or lost its marker: remove the call (docs/agent/PROBES.md)")
     return 0
 
 
@@ -103,6 +121,7 @@ def main(argv):
     cmd = argv[1] if len(argv) > 1 else ""
     if cmd == "fire": return fire(argv[2:])
     if cmd == "report": return report(root())
+    if cmd == "stray": return stray_report(root())
     if cmd == "orphans":
         n = int(argv[argv.index("--sessions") + 1]) if "--sessions" in argv else 10
         return orphans(root(), n)

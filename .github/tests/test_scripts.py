@@ -2094,6 +2094,17 @@ class Probes(SandboxRepo):
         self.fire("TASK-1#2")
         out = r(); self.assertIn("1 open, 1 fired (TASK-1#2)", out); self.assertIn("close the AC", out)
 
+    def test_stray_reports_calls_without_an_open_probe_ac(self):  # TASK-616
+        run(["git", "init", "-q"], self.repo)
+        st = lambda: run(["python3", "scripts/probe.py", "stray"], self.repo, self.env).stdout
+        (self.repo / "scripts").mkdir(exist_ok=True)
+        (self.repo / "scripts/feature.sh").write_text("python3 scripts/probe.py fire TASK-1#1 --at scripts/feature.sh:1\n")
+        run(["git", "add", "-A"], self.repo)
+        self.probe_task(1, ["- [ ] #1 a [probe: TASK-1#1]"]); self.assertEqual(st(), "")                  # open probe AC: call is live
+        self.probe_task(1, ["- [x] #1 a [probe: TASK-1#1]"]); self.assertIn("TASK-1#1 in scripts/feature.sh", st())  # AC closed, call left
+        self.probe_task(1, ["- [ ] #1 a"]); self.assertIn("TASK-1#1 in scripts/feature.sh", st())           # marker lost
+        (self.repo / "scripts/feature.sh").write_text("echo clean\n"); self.assertEqual(st(), "")           # call removed
+
     def test_report_only_confirms_complete_probe_records(self):
         self.probe_task(1, ["- [ ] #1 a [probe: TASK-1#1]"])
         log_path = self.repo / "docs/agent/probes.jsonl"

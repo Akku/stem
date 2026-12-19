@@ -77,6 +77,10 @@ while IFS= read -r id; do [ -n "$id" ] && nowait+=("$id"); done < <(awk -v todo=
   /^Wait:/ { wt=1 }
   END { if (fm_done && st==todo && wl && !wt) print id }' "${files[@]}" 2>/dev/null)
 if [ ${#nowait[@]} -gt 0 ]; then echo "notice: ${#nowait[@]} task(s) labeled 'waiting' lack a 'Wait:' line naming the outside event (session start cannot surface them): ${nowait[*]:0:6}"; fi
+# TASK-616: a probe call whose AC is closed or has no marker is a leftover in productive code (docs/agent/PROBES.md). Notice only.
+if [ -f scripts/probe.py ] && command -v python3 >/dev/null 2>&1; then
+  stray=$(python3 scripts/probe.py stray 2>/dev/null); [ -n "$stray" ] && echo "notice: $stray"
+fi
 # Decision records (R-DECISION): sections Context, Decision, Consequences and a valid status.
 for d in backlog/decisions/*.md; do
   [ -f "$d" ] || continue

@@ -158,6 +158,7 @@ case $pr in
   *", 0 fired"*) due_notice "probes-$(sum_of "$pr")" "${pr%% (*}" "$pr" ;;
   *) echo "$pr" ;;  # a fired probe waits for action: always in full
 esac
+[ -z "$tron" ] && [ -d backlog/tasks ] && [ -f scripts/probe.py ] && python3 scripts/probe.py stray 2>/dev/null   # TASK-616: leftover probe calls
 # silent when clean (TASK-468)
 bc=$(scripts/check-backlog.sh 2>/dev/null); brc=$?
 [ "$brc" -ne 0 ] && [ -z "$bc" ] && bc="check-backlog.sh failed (exit $brc) without output"

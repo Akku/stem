@@ -122,7 +122,7 @@ Examples include real assistive-technology checks, device-specific behavior, pro
 
 Missing evidence should remain clearly open with a concrete continuation point.
 
-An AC that can only be proven by later real use may carry a usage probe (`[probe: <task>#<ac>]`, `docs/agent/PROBES.md`): the task may then close with that AC open, and the agent closes it with an evidence line when session start reports the probe as fired. Never for wording, design or decision approvals, which stay with the user.
+An AC that can only be proven by later real use may carry a usage probe (`[probe: <task>#<ac>]`, `docs/agent/PROBES.md`): the task may then close with that AC open, and the agent closes it when session start reports the probe as fired (mandatory, not a hint): tick the AC, write the evidence line, and remove marker AND `probe.py fire` call in the same commit, so productive code stays free of probes; a call whose AC is closed or lost its marker is reported as stray (`probe.py stray`). The retro sets probes on waiting tasks by default (retro skill, section Usage probes). Never for wording, design or decision approvals, which stay with the user.
 
 An AC that waits for an action only the user can take (a check on a device, real data, an approval) carries the marker `[user]` in its AC text, set when that becomes clear. Its age counts from the first commit that added that AC text; `scripts/user-waits.py` reports count and oldest age to the retro and one session-start line once an AC waits longer than 14 days (TASK-594). Then ask the user again, or record why it still waits.
 
