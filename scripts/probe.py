@@ -78,7 +78,7 @@ def open_probes(base):
 
 def stray(base):
     """[(probe id, file)] for 'probe.py fire <id>' calls in tracked code (backlog, docs and .github excluded) whose id has no unchecked AC with a marker."""
-    r = subprocess.run(["git", "grep", "-n", "-E", rf"probe\.py fire {ID}[ \"']", "--", ".", ":!backlog", ":!docs", ":!.github"], capture_output=True, text=True, cwd=base)
+    r = subprocess.run(["git", "grep", "-n", "-E", "probe[.]py fire TASK-[0-9]+#[0-9]+", "--", ".", ":!backlog", ":!docs", ":!.github"], capture_output=True, text=True, cwd=base)
     live = {i for i, _ in open_probes(base)}
     out = []
     for ln in r.stdout.splitlines():
