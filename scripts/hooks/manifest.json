@@ -55,7 +55,7 @@
     {
       "id": "detach-reminder",
       "script": "scripts/detach-reminder.py",
-      "purpose": "Reminder to detach a session started for a handoff; says keep linked when the brief makes it report back (Claude desktop app only)",
+      "purpose": "Reminder to detach a started session (default, also for a brief that says never to report back) and then archive the starting session when nothing waits for the user; keeps it linked only when the brief makes it report back (Claude desktop app only)",
       "fallback": "not applicable outside the Claude desktop app",
       "wiring": {
         "claude-code": {"event": "PostToolUse", "matcher": "mcp__ccd_session__start_session"}

@@ -131,10 +131,10 @@ def main():
         if stem.startswith("rollout-") and stem.endswith("-" + sid) and level <= read_state(stem): return 0
         if not claim(sid, level): return 0
     urgent = level == 2
-    advice = ("Do not wait for the task end: interrupt your work at the next sensible point and hand off the rest to a new session, even inside a related batch. Finish first only if very little is left." if urgent else
-              "If at least ~5 turns of the current task remain, interrupt it at a sensible point and hand off the rest to a new session. Otherwise finish it, then hand off only if at least ~5 turns of unrelated work are ahead. Continue in this session if the rest is short, closely related (batch) or needs hard-won context.")
+    advice = ("Do not wait for the task end: interrupt your work at the next sensible point and run the handoff skill for the rest, even inside a related batch. Finish first only if very little is left." if urgent else
+              "If at least ~5 turns of the current task remain, interrupt it at a sensible point and run the handoff skill for the rest. Otherwise finish it, then hand off only if at least ~5 turns of unrelated work are ahead. Continue in this session if the rest is short, closely related (batch) or needs hard-won context.")
     msg = "CONTEXT NOTICE (%s): the context holds about %dk tokens (threshold %dk, session started at %dk). %s %s" % ("run.sh" if quiet else "hook", tokens // 1000, THRESHOLD // 1000, (first or 0) // 1000, advice,
-          "Hand-off (R-BATCHING): when a switch is due, save the checkpoint with the handoff skill before pausing. Start one fresh session only if authorized. Otherwise offer the ready prompt. Do not continue unfinished work past an urgent checkpoint.")
+          "Hand-off (R-BATCHING): a switch is the whole handoff skill, never a bare start_session: checkpoint, then (only if authorized) one fresh session, then detach_session from it and, when nothing waits for the user here, archive_session on this session as the last call. Without authorization offer the ready prompt. Do not continue unfinished work past an urgent checkpoint.")
     if event == "PostToolUse": hooklib.emit_context(event, msg)  # JSON additionalContext: plain stdout does not reach the model after a tool call
     else: print(msg)
     return 0
