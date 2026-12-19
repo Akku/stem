@@ -1576,7 +1576,7 @@ class SessionStart(SandboxRepo):
 
     def test_repeated_warnings_join_the_due_line_but_a_fired_probe_stays(self):  # TASK-468
         for fired, repeats_in_full in (("0 fired (docs)", False), ("1 fired (P1): close the AC", True)):
-            (self.repo / "scripts/probe.py").write_text(f'print("probes: 1 open, {fired}")\n')
+            (self.repo / "scripts/probe.py").write_text(f'import sys\nif sys.argv[1:] == ["report"]: print("probes: 1 open, {fired}")\n')  # TASK-616: session start also calls "stray"
             env = {"STEM_DUE_FULL": ""}
             self.start(env); second = self.start(env)
             self.assertEqual(f"\nprobes: 1 open, {fired}" in second, repeats_in_full, second)
