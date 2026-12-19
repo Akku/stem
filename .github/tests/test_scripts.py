@@ -800,6 +800,74 @@ class DependencyUpdates(Sandbox):  # TASK-551, TASK-552
         self.run_du("decline", "gh", "1.2", dec=dec); self.run_du("decline", "gh", "v1.2.0", dec=dec)
         self.assertEqual(sum(l.startswith("gh ") for l in dec.read_text().splitlines()), 1)
 
+    # TASK-615: project tools from scripts/local/dependency-updates.json (STEM_DEP_LOCAL), fake commands on PATH, no network
+    def local_du(self, tools, *a, inst=None, entries=None, raw=None):
+        bin = self.tmp / "bin"; bin.mkdir(exist_ok=True)
+        for name, body in tools.items():
+            f = bin / name; f.write_text("#!/bin/sh\n" + body + "\n"); f.chmod(0o755)
+        loc = self.tmp / "local.json"
+        if raw is not None: loc.write_text(raw)
+        elif entries is not None: loc.write_text(json.dumps(entries))
+        env = dict(os.environ, PATH=f"{bin}:{os.environ['PATH']}", STEM_DEP_LOCAL=str(loc), STEM_DEP_DECISIONS=str(self.tmp / "dec.md"))
+        env.pop("STEM_DEP_INSTALLED", None); env.pop("STEM_DEP_LATEST", None)
+        return subprocess.run([sys.executable, str(SCRIPTS / "dependency-updates.py"), *a], capture_output=True, text=True, env=env, cwd=ROOT)
+
+    GH = ('case "$*" in\n'
+          '"api repos/o/whosaid/releases/latest -q .tag_name") echo v1.77.0;;\n'
+          '"api repos/o/ytdl/releases/latest -q .tag_name") echo 2026.12.12;;\n'
+          '"release view v1.77.0 --repo o/whosaid --json body -q .body") echo "notes whosaid 1.77.0";;\n'
+          '"release view 2026.12.12 --repo o/ytdl --json body -q .body") echo "notes ytdl 2026.12.12";;\n'
+          'esac')
+    TOOLS = {"gh": GH, "whosaid": "echo whosaid 1.5.0", "ytdl": "echo ytdl 2026.11.23"}
+    ENTRIES = {"_comment": "ignored", "whosaid": ["whosaid --version", "github:o/whosaid"],
+               "ytdl": ["ytdl --version", "gh api repos/o/ytdl/releases/latest -q .tag_name", "gh release view {tag} --repo o/ytdl --json body -q .body"]}
+
+    def line(self, r, name):
+        return next(l for l in r.stdout.splitlines() if l.startswith(name + " "))
+
+    def test_project_tools_are_listed_with_the_stem_tools(self):
+        r = self.local_du(self.TOOLS, "check", entries=self.ENTRIES)
+        self.assertEqual(r.returncode, 0, r.stderr); self.assertEqual(r.stderr, "")  # _comment is ignored silently
+        self.assertEqual(self.line(r, "whosaid"), "whosaid installed=1.5.0 latest=1.77.0 update")
+        self.assertEqual(self.line(r, "ytdl"), "ytdl installed=2026.11.23 latest=2026.12.12 update")
+        for stem in ("backlog.md", "gh", "git", "python3"): self.line(r, stem)
+
+    def test_changelog_uses_tag_as_printed_and_shorthand_default(self):  # v-prefixed and bare tags both work
+        self.assertIn("notes whosaid 1.77.0", self.local_du(self.TOOLS, "changelog", "whosaid", entries=self.ENTRIES).stdout)
+        self.assertIn("notes ytdl 2026.12.12", self.local_du(self.TOOLS, "changelog", "ytdl", entries=self.ENTRIES).stdout)
+        legacy = {"whosaid": ["whosaid --version", "gh api repos/o/whosaid/releases/latest -q .tag_name", "gh release view v{v} --repo o/whosaid --json body -q .body"]}
+        self.assertIn("notes whosaid 1.77.0", self.local_du(self.TOOLS, "changelog", "whosaid", entries=legacy).stdout)  # format of the automations project
+
+    def test_decline_a_project_tool_and_newer_is_offered_again(self):
+        self.assertEqual(self.local_du(self.TOOLS, "decline", "whosaid", "1.77.0", "privacy", entries=self.ENTRIES).returncode, 0)
+        self.assertTrue(self.line(self.local_du(self.TOOLS, "check", entries=self.ENTRIES), "whosaid").endswith(" declined"))
+        newer = dict(self.TOOLS, gh=self.GH.replace("echo v1.77.0", "echo v1.78.0"))
+        self.assertTrue(self.line(self.local_du(newer, "check", entries=self.ENTRIES), "whosaid").endswith(" update"))
+
+    def test_without_project_file_only_stem_tools(self):
+        r = self.local_du(self.TOOLS, "check")  # no file written
+        self.assertEqual(sorted(l.split()[0] for l in r.stdout.splitlines()), ["backlog.md", "gh", "git", "python3"]); self.assertEqual(r.stderr, "")
+
+    def test_project_entry_replaces_a_stem_entry(self):
+        r = self.local_du({"mypy": "echo python 9.9.9", "gh": self.GH}, "check", entries={"python3": ["mypy --version", "echo 10.0.0"]})
+        self.assertEqual(self.line(r, "python3"), "python3 installed=9.9.9 latest=10.0.0 update")
+
+    def test_npm_and_pypi_shorthand(self):
+        tools = {"npm": 'echo 4.5.6', "curl": 'echo \'{"info": {"version": "7.8.9"}}\'', "a": "echo a 1.0.0", "b": "echo b 1.0.0"}
+        r = self.local_du(tools, "check", entries={"a": ["a --version", "npm:pkg"], "b": ["b --version", "pypi:pkg"]})
+        self.assertEqual(self.line(r, "a"), "a installed=1.0.0 latest=4.5.6 update"); self.assertEqual(self.line(r, "b"), "b installed=1.0.0 latest=7.8.9 update")
+        c = self.local_du(tools, "changelog", "a", entries={"a": ["a --version", "npm:pkg"]})
+        self.assertIn("https://www.npmjs.com/package/pkg/v/4.5.6", c.stdout)
+
+    def test_broken_entries_and_file_are_not_fatal(self):
+        bad = {"ok": ["a --version", "echo 2.0.0"], "one": ["only"], "two": [1, 2], "has space": ["a", "b"], "evil": ["a", "github:o/r;touch"], "txt": "not a list"}
+        r = self.local_du({"a": "echo a 1.0.0"}, "check", entries=bad)
+        self.assertEqual(r.returncode, 0); self.line(r, "ok"); self.line(r, "gh")
+        for name in ("one", "two", "has space", "evil"): self.assertIn(f"entry '{name}' skipped", r.stderr)
+        self.assertNotIn("evil installed", r.stdout)
+        r = self.local_du({}, "check", raw="{not json")
+        self.assertEqual(r.returncode, 0); self.assertIn("project tools skipped", r.stderr); self.line(r, "backlog.md")
+
     def test_every_pinned_tool_is_in_the_dependency_list(self):  # TASK-551: pins and DEPS must not drift
         sys.path.insert(0, str(SCRIPTS))
         try:
