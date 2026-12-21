@@ -3,6 +3,7 @@
 Newest first. Projects read the entries newer than their `STEM_VERSION` (see `stem-update` skill). Each entry: what changed and who benefits; renames and removals get a `Migration:` line (what to rename or delete) that `stem-update` carries out.
 
 ## Unreleased
+- **Old session is archived without asking (TASK-622):** after a confirmed handoff the agent archives the handing-off session itself instead of asking, when nothing waits for you there; your own instruction to keep it open still wins. Migration: copy `.claude/skills/handoff/SKILL.md`, `scripts/context-check.py`, `scripts/detach-reminder.py` and the `Context notice without a handoff request` bullet of `R-BATCHING` in `docs/agent/OPERATING_MODEL.md`.
 - **Handoff after a context notice without asking (TASK-619):** when the context notice makes a switch due, the agent runs the `handoff` skill and starts the fresh session itself instead of stopping to ask for permission; the notice is the authorization, the handoff budget is no longer needed for it (it still covers other automatic starts). Only a refused start falls back to the ready prompt. Migration: copy `scripts/context-check.py`, `.claude/skills/handoff/SKILL.md` and the `Context notice without a handoff request` and `Handoff budget` bullets of `R-BATCHING` in `docs/agent/OPERATING_MODEL.md`.
 
 ## 2.8.0

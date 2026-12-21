@@ -191,6 +191,7 @@ class ContextCheck(Sandbox):
         self.assertIn("CONTEXT NOTICE", r.stdout)
         self.assertIn("fresh session", r.stdout)
         self.assertIn("this notice authorizes the start", r.stdout)  # TASK-619
+        self.assertIn("as the last call, also without asking", r.stdout)  # TASK-622
         self.assertNotIn("only if authorized", r.stdout)
         self.assertNotIn("Inside an approved batch do it without asking", r.stdout)
 
@@ -2026,6 +2027,7 @@ class DetachReminder(unittest.TestCase):
         self.assertIn("keep it linked", ctx("Report to the starter only when the task is finished."))
         self.assertNotIn("keep it linked", ctx("Never message or answer the starting session (do not report back)."))
         self.assertIn("Call detach_session", ctx("Never message or answer the starting session (do not report back)."))
+        self.assertIn("archive_session on this session as the last call of the turn, without asking", ctx("Never message or answer the starting session (do not report back)."))  # TASK-622
 
     def test_silent_for_other_tools_and_proposals(self):
         self.assertEqual(self.run_hook("Bash", {"text": "started local_9fba1ca7-f86e-4b22-8699-7acdf0890fa8"}), "")

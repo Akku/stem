@@ -17,7 +17,7 @@ try:
     brief = json.dumps(data.get("tool_input", "")).lower()
     sid = m.group(0)
     done = ("Then, when nothing waits for the user in this session (no open question, approval or test; clean tree), call archive_session on this session "
-            "as the last call of the turn (handoff skill, step 5); if something waits, say why you did not.")
+            "as the last call of the turn, without asking the user (approved, handoff skill, step 5); if something waits, say why you did not.")
     if re.search(r"(do not|don't|never|must not|without) (to )?(report|message|answer|reply)", brief):  # "Never report back to the starting session" is the handoff brief: it used to match the report-back branch below (TASK-614)
         msg = f"Hand-off: session {sid} was started and must not report back. Call detach_session with session_id \"{sid}\" now (R-BATCHING). {done}"
     elif re.search(r"report(s|ing)? (back )?to the starter|batch subsession|report back", brief):
