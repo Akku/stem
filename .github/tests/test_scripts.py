@@ -190,7 +190,8 @@ class ContextCheck(Sandbox):
         r = run([sys.executable, str(SCRIPTS / "context-check.py"), "--auto"], work, {"TMPDIR": str(self.tmp), "CLAUDE_CONFIG_DIR": str(self.tmp / "claude"), "CODEX_THREAD_ID": "", "CLAUDE_CODE_SESSION_ID": ""})
         self.assertIn("CONTEXT NOTICE", r.stdout)
         self.assertIn("fresh session", r.stdout)
-        self.assertIn("only if authorized", r.stdout)
+        self.assertIn("this notice authorizes the start", r.stdout)  # TASK-619
+        self.assertNotIn("only if authorized", r.stdout)
         self.assertNotIn("Inside an approved batch do it without asking", r.stdout)
 
     def test_auto_notice_from_other_directory_uses_own_session_transcript(self):  # TASK-422 AC#1, AC#2
