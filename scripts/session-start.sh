@@ -110,15 +110,16 @@ echo; echo "## backlog"
 if command -v backlog >/dev/null 2>&1 && { [ -d backlog ] || [ -d .backlog ]; }; then
   [ -z "$tron" ] && backlog milestone list --plain 2>/dev/null | sed -n '/^Active/,/^Completed/p' | grep -v '^Completed' | head -8
   # --sort priority: backlog.md 1.57 sorts by ordinal first by default (TASK-488); the status suffix it adds is dropped
-  echo "in progress:"; backlog task list -s "$ST_ACTIVE" --sort priority --plain 2>/dev/null | grep -E '^ *\[?.*TASK-[0-9]+ ' | sed -E "s/ \(($(_st_re "$ST_ACTIVE"))\)( \(ac: [0-9]+\/[0-9]+\))?\$/\2/" | head -15
+  # --max-count: backlog.md 2.0 ends plain lists after 50 items, the ready count would stop there (TASK-630)
+  echo "in progress:"; backlog task list -s "$ST_ACTIVE" --sort priority --plain --max-count 100000 2>/dev/null | grep -E '^ *\[?.*TASK-[0-9]+ ' | sed -E "s/ \(($(_st_re "$ST_ACTIVE"))\)( \(ac: [0-9]+\/[0-9]+\))?\$/\2/" | head -15
   # counts plus top 3 keep the start context small (TASK-164); the full list: backlog task list -s "To Do" --ready --sort priority --plain
   # during an active handoff the count is enough (TASK-468)
   if [ -z "$tron" ]; then
-    rd=$(backlog task list -s "$ST_TODO" --ready --sort priority --plain 2>/dev/null | grep -E '^ *\[?.*TASK-[0-9]+ ' | sed -E "s/ \(($(_st_re "$ST_TODO"))\)( \(ac: [0-9]+\/[0-9]+\))?\$/\2/")
+    rd=$(backlog task list -s "$ST_TODO" --ready --sort priority --plain --max-count 100000 2>/dev/null | grep -E '^ *\[?.*TASK-[0-9]+ ' | sed -E "s/ \(($(_st_re "$ST_TODO"))\)( \(ac: [0-9]+\/[0-9]+\))?\$/\2/")
     if [ -n "$ha" ]; then
-      echo "ready (unblocked, to do): $(printf '%s\n' "$rd" | grep -c TASK-) total (list: backlog task list -s \"$ST_TODO\" --ready --sort priority --plain):"
+      echo "ready (unblocked, to do): $(printf '%s\n' "$rd" | grep -c TASK-) total (list: backlog task list -s \"$ST_TODO\" --ready --sort priority --plain --max-count 999):"
     else
-      echo "ready (unblocked, to do): $(printf '%s\n' "$rd" | grep -c TASK-) total, top 3 (full list: backlog task list -s \"$ST_TODO\" --ready --sort priority --plain):"; printf '%s\n' "$rd" | head -3
+      echo "ready (unblocked, to do): $(printf '%s\n' "$rd" | grep -c TASK-) total, top 3 (full list: backlog task list -s \"$ST_TODO\" --ready --sort priority --plain --max-count 999):"; printf '%s\n' "$rd" | head -3
     fi
   fi
 else

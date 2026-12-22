@@ -273,7 +273,9 @@ Defaults when the project has no stricter convention (set at setup): `autoCommit
 
 Use the Backlog.md CLI when the repository expects it. Consult detailed lifecycle documentation at the relevant lifecycle action rather than preloading every procedure at session start. For unfamiliar commands, prefer built-in help over guessing.
 
-Done tasks stay in `backlog/tasks/`: never run `backlog cleanup` (it moves them to `backlog/archive/tasks` or `backlog/completed`, where the scripts do not read them; `check-backlog.sh` flags such files). Use `backlog task archive` only for tasks that are not Done.
+Done tasks stay in `backlog/tasks/`: never run `backlog cleanup` (it moves them to `backlog/completed/` in Backlog.md 2.0, to `backlog/archive/tasks/` in 1.57, where the scripts do not read them; `check-backlog.sh` flags such files). Use `backlog task archive` only for tasks that are not Done (it moves a Done task to the same folders).
+
+Backlog.md 2.0 refuses `-s Done` while acceptance criteria are open: tick each proven one in the same command (`--check-ac <n>`). Never use `--force` to get past it: `check-backlog.sh` rejects such a task at commit; an unproven criterion keeps the task open.
 
 Unfinished tasks should contain a concrete continuation point. Avoid vague states such as "still needs checking" when the missing criterion or next action can be stated precisely.
 <!-- RULE:R-BACKLOG:END -->

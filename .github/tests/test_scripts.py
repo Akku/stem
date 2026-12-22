@@ -3342,6 +3342,40 @@ class Backlog157(SandboxRepo):
         self.assertNotIn("sorted by priority", out)
 
 
+class Backlog20(SandboxRepo):
+    """TASK-630: backlog.md 2.0 renamed the init option, names docs and decisions without their ID and ends plain lists after 50 items."""
+    def test_setup_init_command_fits_both_versions(self):
+        cmd = next(l for l in (ROOT / "SETUP.md").read_text().splitlines() if l.startswith("backlog init "))
+        for known, want in (("--agent-instructions <instructions>", "--agent-instructions none"), ("--no-agent-instructions", "--no-agent-instructions")):
+            (self.nogh / "backlog").write_text(f"#!/bin/sh\ncase \"$*\" in *--help*) echo '  {known}  text';; *) echo \"$*\";; esac\n")
+            (self.nogh / "backlog").chmod(0o755)
+            r = run(["bash", "-c", cmd], self.repo, self.env)
+            self.assertEqual(r.stdout.strip(), "init <project name> --defaults " + want, r.stderr)
+
+    def test_task_links_find_docs_and_decisions_without_id_in_the_name(self):
+        tl = load_script("task-links.py"); b = self.repo / "backlog"
+        (b / "docs/sub").mkdir(parents=True); (b / "decisions").mkdir(exist_ok=True)
+        (b / "docs/Probe-Doc.md").write_text("---\nid: doc-1\ntitle: P\n---\nid: doc-3\n")
+        (b / "docs/sub/Deep.md").write_text("---\ntitle: D\nid: 'doc-12'\n---\n")
+        (b / "docs/doc-2 - Old.md").write_text("---\nid: doc-2\n---\n")
+        (b / "decisions/Probe-Dec.md").write_text("---\nid: decision-1\ntitle: P\n---\n")
+        find = lambda k, n: tl.find_file(str(self.repo), k, n)
+        self.assertEqual(find("doc", "1"), "backlog/docs/Probe-Doc.md"); self.assertEqual(find("doc", "12"), "backlog/docs/sub/Deep.md")
+        self.assertEqual(find("doc", "2"), "backlog/docs/doc-2 - Old.md"); self.assertEqual(find("decision", "1"), "backlog/decisions/Probe-Dec.md")
+        self.assertIsNone(find("doc", "3")); self.assertIsNone(find("decision", "2"))  # an id line in the body does not count
+
+    def test_session_start_counts_more_than_50_ready_tasks(self):
+        (self.nogh / "backlog").write_text(  # like 2.0: 50 lines unless --max-count is given
+            "#!/bin/sh\nn=50; case \"$*\" in *--max-count*) n=60;; esac\n"
+            "case \"$*\" in *--ready*) i=1; while [ $i -le $n ]; do echo \"  TASK-$i - T\"; i=$((i+1)); done;; esac\nexit 0\n")
+        out = run(["bash", "scripts/session-start.sh"], self.repo, {**self.env, "STEM_OFFLINE": "1"}).stdout
+        self.assertIn("ready (unblocked, to do): 60 total", out)
+
+    def test_retro_searches_name_a_limit(self):
+        for line in (ROOT / ".claude/skills/retro/SKILL.md").read_text().splitlines():
+            for cmd in re.findall(r"`(backlog (?:search|task list)[^`]*)`", line): self.assertIn("--max-count", cmd)
+
+
 class StatusConfig(SandboxRepo):
     """TASK-484: status names come from one source (scripts/lib/stem_status.py); translated statuses work end to end without editing a script."""
     CFG = "statuses: [Offen, Aktiv, Erledigt]\n"

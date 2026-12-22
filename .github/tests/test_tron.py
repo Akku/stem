@@ -59,7 +59,8 @@ if sys.argv[1:3] == ["task", "create"]:
     print("Created task TASK-%d" % n); sys.exit(0)
 if sys.argv[1:3] == ["task", "list"] and "--ready" in sys.argv:
     print("To Do:")
-    for t in st["tasks"]:
+    limit = int(sys.argv[sys.argv.index("--max-count") + 1]) if "--max-count" in sys.argv else 50  # like backlog.md 2.0 (TASK-630)
+    for t in st["tasks"][:limit]:
         done = {x["id"] for x in st["tasks"] if x["status"] == "Done"}
         if t["status"] in ("To Do", "In Progress") and all(d in done for d in t.get("deps", [])):
             print("  [feature] %s - %s (ac: 0/1)" % (t["id"], t["title"]))
@@ -2982,6 +2983,14 @@ if gap:
         self.assertEqual(git(self.proj, "status", "--porcelain", "--untracked-files=all").stdout, before)
         self.assertNotIn("backlog/drafts", git(self.proj, "log", "--format=", "--name-only").stdout)
         self.assertEqual(((drafts / "draft-1 - memo.md").read_text(), (drafts / "draft-2 - staged.md").read_text()), ("memo\n", "staged\n"))
+
+    def test_ready_tasks_beyond_50(self):  # TASK-630: backlog.md 2.0 ends plain lists after 50 items
+        bin_ = self.tmp / "bin"; bin_.mkdir(exist_ok=True); (bin_ / "backlog").write_text(FAKE_BACKLOG); (bin_ / "backlog").chmod(0o755)
+        (self.proj / "state.json").write_text(json.dumps({"tasks": [{"id": f"TASK-{i}", "title": "x", "status": "To Do", "deps": []} for i in range(1, 61)]}))
+        sys.path.insert(0, str(ROOT / "scripts")); import tron as T
+        old = os.environ["PATH"]; os.environ["PATH"] = f"{bin_}{os.pathsep}{old}"
+        try: self.assertEqual(len(T.ready_tasks(self.proj, "m-9")), 60)
+        finally: os.environ["PATH"] = old
 
     def test_manual_split_releases_the_blocked_parent(self):  # TASK-398
         self.task("TASK-1", acs="- [ ] #1 the GM edits initiative\n- [ ] #2 a player edits only their own character\n")

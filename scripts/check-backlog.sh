@@ -12,11 +12,11 @@ bad=0
 idf=(); for f in backlog/tasks/*.md backlog/archive/tasks/*.md backlog/completed/*.md; do [ -f "$f" ] && idf+=("$f"); done   # an unmatched glob would stop BSD awk
 dups=""; [ ${#idf[@]} -gt 0 ] && dups=$(awk -F': ' 'FNR==1{n=0} /^id:/&&!n{print tolower($2); n=1}' "${idf[@]}" | sort | uniq -d)
 for d in $dups; do echo "duplicate task id: $d (backlog.md 1.57+ refuses 'task list' until repaired: 'backlog doctor' previews a repair)"; bad=1; done
-# TASK-485: Done tasks stay in backlog/tasks (R-BACKLOG); 'backlog cleanup' moves them to backlog/archive/tasks (1.54+) or backlog/completed (older) and the scripts would no longer see them.
+# TASK-485: Done tasks stay in backlog/tasks (R-BACKLOG); 'backlog cleanup' and 'backlog task archive' move them to backlog/completed (2.0) or backlog/archive/tasks (1.54-1.57) and the scripts would no longer see them.
 for f in backlog/completed/*.md backlog/archive/tasks/*.md; do
   [ -f "$f" ] || continue
   case "$f" in backlog/completed/*) ;; *) [ "$(status_of "$f")" = "$ST_DONE" ] || continue ;; esac
-  echo "Done task outside backlog/tasks: $f (never run 'backlog cleanup'; move the file back to backlog/tasks, R-BACKLOG)"; bad=1
+  echo "Done task outside backlog/tasks: $f (never run 'backlog cleanup' or archive a Done task; move the file back to backlog/tasks, R-BACKLOG)"; bad=1
 done
 # TASK-444/TASK-334: for tasks set Done on or after STEM_PLAN_CHECK_SINCE (default 2026-11-30): a size-M/L task needs a 'Plan check:' line
 # (adjacent states, defect class, sibling-copy search; R-LIFECYCLE plan rules).

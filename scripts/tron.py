@@ -129,7 +129,7 @@ def is_blocked(text, blocked_status="Blocked"):
 
 def ready_tasks(root, milestone, blocked_status="Blocked"):
     """Ready tasks of the milestone in backlog order (unblocked, dependencies done; Blocked tasks are not offered)."""
-    r = sh(["backlog", "task", "list", "-m", milestone, "--ready", "--sort", "priority", "--plain"], root)  # 1.57 defaults to ordinal order (TASK-488)
+    r = sh(["backlog", "task", "list", "-m", milestone, "--ready", "--sort", "priority", "--plain", "--max-count", "100000"], root)  # 1.57 defaults to ordinal order (TASK-488), 2.0 ends plain lists after 50 items (TASK-630)
     if r.returncode:
         raise TronError(f"backlog task list failed: {(r.stderr or r.stdout).strip()[:300]}")
     ids, files = [], task_files(root)

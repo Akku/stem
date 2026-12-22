@@ -114,6 +114,19 @@ def browser_base(root):
     return base
 
 
+def has_id(path, want):
+    """True when the file's frontmatter carries this id. Reads only the frontmatter."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            if f.readline().strip() != "---": return False
+            for _ in range(40):
+                line = f.readline()
+                if not line or line.strip() == "---": return False
+                if line.startswith("id:"): return line[3:].strip().strip("'\"").lower() == want
+    except OSError: pass
+    return False
+
+
 def find_file(root, kind, num):
     prefix = kind.lower() + "-" + num + " - "
     subs = {"TASK": ("tasks", "completed", "archive/tasks"), "DRAFT": ("drafts",), "doc": ("docs",), "decision": ("decisions",)}[kind]  # archive/tasks: backlog.md 1.57+ (TASK-488)
@@ -122,6 +135,13 @@ def find_file(root, kind, num):
             for fn in os.listdir(os.path.join(root, "backlog", sub)):
                 if fn.startswith(prefix) and fn.endswith(".md"): return "backlog/%s/%s" % (sub, fn)
         except OSError: pass
+    if kind in ("doc", "decision"):  # backlog.md 2.0 names new ones without the ID (Probe-Dec.md): look into the files (TASK-630)
+        top = os.path.join(root, "backlog", subs[0])
+        for folder, dirs, names in os.walk(top):
+            dirs.sort()
+            for fn in sorted(names):
+                full = os.path.join(folder, fn)
+                if fn.endswith(".md") and has_id(full, "%s-%s" % (kind, num)): return os.path.relpath(full, root).replace(os.sep, "/")
     return None
 
 
