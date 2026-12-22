@@ -2084,7 +2084,7 @@ class DetachReminder(unittest.TestCase):
         self.assertIn("keep it linked", ctx("Report to the starter only when the task is finished."))
         self.assertNotIn("keep it linked", ctx("Never message or answer the starting session (do not report back)."))
         self.assertIn("Call detach_session", ctx("Never message or answer the starting session (do not report back)."))
-        self.assertIn("clean up leftovers", ctx("Never report back to the starting session."))  # TASK-628
+        self.assertRegex(ctx("Never report back to the starting session."), "clean up leftovers.*no unclear leftover file")  # TASK-628
         self.assertIn("archive_session on this session as the last call of the turn, without asking", ctx("Never message or answer the starting session (do not report back)."))  # TASK-622
 
     def test_silent_for_other_tools_and_proposals(self):
