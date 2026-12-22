@@ -164,6 +164,7 @@ Based on each project's own documentation as of November 2026; these projects ch
 | `scripts/metrics-explorer.py` | Retro tool: writes an offline interactive HTML explorer of cost, time, tokens and quality (`.agent-logs/metrics-explorer.html`, template `metrics-explorer.html`); keeps per-session numbers in `docs/agent/metrics-history.json` (commit it); numbers and task titles only |
 | `scripts/context-check.py` | Claude Code hook: warns when the context is large and a new session is due |
 | `scripts/handoff-budget.py` | Handoff budget of an approved batch: how many automatic session switches remain (`docs/agent/stem-config.json`) |
+| `scripts/handoff-leftovers.py` | After a handoff: tells old leftovers from files in use, removes merged, clean, idle agent worktrees and branches |
 | `scripts/hooks/manifest.json`, `scripts/hooks-sync.py`, `scripts/hooklib.py`, `docs/agent/HOOKS.md` | One source for the hooks: the manifest names every guard and its wiring per agent; the generator writes the agents' config files and the support table; the shared reader handles each agent's hook input |
 | `scripts/run.sh` | Compact output for tests/CI/CLI (exit code preserved, full log in git-ignored `.agent-logs/`, `evidence:` pointer for task notes; uncited logs older than 30 days are pruned) |
 | `scripts/sandbox.sh`, `docker/` | Optional: run Claude Code inside a Docker container (project only in a volume; `--strict` network mode) |

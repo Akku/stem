@@ -162,6 +162,7 @@ Stand laut eigener Dokumentation der Projekte, November 2026; diese Projekte än
 | `scripts/metrics-explorer.py` | Retro-Werkzeug: schreibt einen interaktiven Offline-HTML-Explorer für Kosten, Zeit, Tokens und Qualität (`.agent-logs/metrics-explorer.html`, Vorlage `metrics-explorer.html`); nur Zahlen und Task-Titel |
 | `scripts/context-check.py` | Claude-Code-Hook: warnt bei großem Kontext, dass eine neue Sitzung fällig ist |
 | `scripts/handoff-budget.py` | Handoff-Budget eines genehmigten Batches: wie viele automatische Sitzungswechsel noch erlaubt sind (`docs/agent/stem-config.json`) |
+| `scripts/handoff-leftovers.py` | Nach einem Handoff: trennt alte Reste von Dateien in Arbeit, entfernt gemergte, saubere, unbenutzte Agenten-Worktrees und -Branches |
 | `scripts/hooks/manifest.json`, `scripts/hooks-sync.py`, `scripts/hooklib.py`, `docs/agent/HOOKS.md` | Eine Quelle für die Hooks: Das Manifest nennt jeden Schutzmechanismus und seine Verdrahtung je Agent; der Generator schreibt die Konfigurationsdateien der Agenten und die Übersichtstabelle; der gemeinsame Leser verarbeitet die Hook-Eingaben der Agenten |
 | `scripts/run.sh` | Kompakte Ausgabe für Tests/CI/CLI (Exitcode bleibt erhalten, Volllog im git-ignorierten `.agent-logs/`, `evidence:`-Verweis für Task-Notizen; nicht zitierte Logs älter als 30 Tage werden gelöscht) |
 | `scripts/session-start.sh` | Zustandsüberblick zum Sitzungsstart (Branch, Änderungen, Tasks, Übergabe); ändert keine Projektdateien, `STEM_OFFLINE=1` ohne Netzwerk |

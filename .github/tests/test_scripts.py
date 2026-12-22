@@ -625,6 +625,61 @@ class SandboxRepo(Sandbox):
         run(["git", "add", "-A"], self.repo); return run(["git", "commit", "-qm", msg], self.repo)
 
 
+class HandoffLeftovers(SandboxRepo):  # TASK-628: cleanup after the successor started in the same checkout
+    OLD = time.time() - 10 * 86400
+
+    def lo(self, cmd):
+        r = run([sys.executable, str(SCRIPTS / "handoff-leftovers.py"), cmd, "--repo", str(self.repo)], self.tmp)
+        return r
+
+    def git(self, *a):
+        r = run(["git", *a], self.repo); self.assertEqual(0, r.returncode, r.stderr); return r.stdout
+
+    def worktree(self, name, branch, age=True):
+        w = self.repo / ".claude/worktrees" / name; self.git("worktree", "add", "-q", "-b", branch, str(w))
+        if age: self.age(name, branch)
+        return w
+
+    def age(self, name, branch):
+        d = self.repo / ".git/worktrees" / name
+        os.utime(d / "HEAD", (self.OLD, self.OLD))
+        (d / "logs/HEAD").write_text(re.sub(r"> \d+ ", "> %d " % self.OLD, (d / "logs/HEAD").read_text()))
+        log = self.repo / ".git/logs/refs/heads" / branch
+        log.write_text(re.sub(r"> \d+ ", "> %d " % self.OLD, log.read_text()))
+
+    def setUp(self):
+        super().setUp(); (self.repo / ".gitignore").write_text(".claude/worktrees/\n.env\n__pycache__/\n"); (self.repo / "t.txt").write_text("a"); self.commit("base")
+
+    def test_only_old_unchanged_snapshot_files_are_old(self):
+        self.assertEqual(3, self.lo("list").returncode)  # no snapshot: no file is judged
+        for n in ("old ü.md", "touched.md", "fresh.md"): (self.repo / n).write_text("x")
+        for n in ("old ü.md", "touched.md"): os.utime(self.repo / n, (self.OLD, self.OLD))
+        self.assertIn("3 uncommitted", self.lo("snapshot").stdout)
+        (self.repo / "touched.md").write_text("successor"); (self.repo / "new.md").write_text("successor"); os.utime(self.repo / "new.md", (self.OLD, self.OLD))
+        out = self.lo("list").stdout
+        self.assertRegex(out, r"OLD +\?\? old ü\.md")
+        for n in ("touched.md", "new.md", "fresh.md"): self.assertRegex(out, r"ACTIVE \?\? " + re.escape(n))
+        self.lo("prune"); self.assertTrue((self.repo / "old ü.md").exists())
+
+    def test_prune_removes_only_merged_clean_idle_agent_worktrees(self):
+        gone = self.worktree("gone", "claude/gone"); (gone / "__pycache__").mkdir(); (gone / "__pycache__/a.pyc").write_text("x")
+        keep = {n: self.worktree(n, b, age) for n, b, age in (("dirty", "claude/dirty", True), ("secret", "claude/secret", True), ("ahead", "claude/ahead", True), ("recent", "claude/recent", False))}
+        (keep["dirty"] / "n.md").write_text("x"); (keep["secret"] / ".env").write_text("x")
+        (keep["ahead"] / "n.md").write_text("x"); run(["git", "add", "-A"], keep["ahead"]); run(["git", "commit", "-qm", "own"], keep["ahead"]); self.age("ahead", "claude/ahead")
+        listed = self.lo("prune").stdout
+        self.assertFalse(gone.exists(), listed)
+        for n, w in keep.items(): self.assertTrue(w.exists(), n + listed)
+        for why in ("uncommitted changes", "does not hold: .env", "not merged", "used in the last"): self.assertIn(why, listed)
+        self.assertNotIn("claude/gone", self.git("branch")); self.assertIn("claude/ahead", self.git("branch"))
+
+    def test_prune_keeps_user_branches(self):
+        self.git("branch", "release/1.0"); self.git("branch", "task-7")
+        for b in ("release/1.0", "task-7"):
+            log = self.repo / ".git/logs/refs/heads" / b; log.write_text(re.sub(r"> \d+ ", "> %d " % self.OLD, log.read_text()))
+        self.lo("prune"); left = self.git("branch")
+        self.assertIn("release/1.0", left); self.assertNotIn("task-7", left)
+
+
 class HandoffBudget(Sandbox):  # TASK-599: approved number of automatic handoffs (R-BATCHING)
     def hb(self, *a):
         return run([sys.executable, str(SCRIPTS / "handoff-budget.py"), "--config", str(self.tmp / "stem-config.json"), *a], self.tmp)
@@ -1642,6 +1697,8 @@ class SessionStart(SandboxRepo):
         (self.repo / "docs/agent").mkdir(parents=True); (self.repo / "docs/agent/HANDOFF.md").write_text("State: main\nRetro DUE\n"); self.commit("handoff")
         out = self.start(env)
         self.assertIn("Retro DUE", out); self.assertNotIn("consumed", out)  # fresh: shown in full
+        (self.repo / "c0").write_text("x"); self.commit("Handoff cleanup 2026-12-22: leftovers")
+        self.assertNotIn("consumed", self.start(env))  # TASK-628: the old session's own cleanup does not consume it
         (self.repo / "f0").write_text("x"); self.commit("work 0")
         out = self.start(env)
         self.assertIn("HANDOFF.md is consumed (1 commits since", out); self.assertNotIn("Retro DUE", out)  # consumed: text hidden
@@ -2027,6 +2084,7 @@ class DetachReminder(unittest.TestCase):
         self.assertIn("keep it linked", ctx("Report to the starter only when the task is finished."))
         self.assertNotIn("keep it linked", ctx("Never message or answer the starting session (do not report back)."))
         self.assertIn("Call detach_session", ctx("Never message or answer the starting session (do not report back)."))
+        self.assertIn("clean up leftovers", ctx("Never report back to the starting session."))  # TASK-628
         self.assertIn("archive_session on this session as the last call of the turn, without asking", ctx("Never message or answer the starting session (do not report back)."))  # TASK-622
 
     def test_silent_for_other_tools_and_proposals(self):

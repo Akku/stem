@@ -19,8 +19,9 @@ sum_of() { printf %s "$1" | cksum | cut -d' ' -f1; }  # repeat key: changed cont
 hn=0; ha=""
 if [ -f docs/agent/HANDOFF.md ]; then
   # consumed: a handoff is written for exactly the next session; any commit after the one that last touched it means that session ran
+  # (except the old session's own cleanup right after the start, TASK-628)
   hc=$(git log -1 --format=%H -- docs/agent/HANDOFF.md 2>/dev/null)
-  [ -n "$hc" ] && hn=$(git rev-list --count "$hc..HEAD" 2>/dev/null || echo 0)
+  [ -n "$hc" ] && hn=$(git rev-list --count --invert-grep --grep="^Handoff cleanup " "$hc..HEAD" 2>/dev/null || echo 0)
   [ "$hn" -lt "${HANDOFF_STALE_COMMITS:-1}" ] && ha=1
 fi
 # TASK-536: a killed Tron run leaves the user's drafts hidden from git; release them before the status below (a live run's stay)
