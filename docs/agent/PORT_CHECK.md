@@ -1,6 +1,6 @@
 # Port check: checklist and report format
 
-Read only when the `port-check` skill runs. STEM is built for one reference environment (`reference-*` in `STEM_VERSION`: macOS, Claude Code, Sonnet 5.5 medium). Everything below measures how far another environment gets without help.
+Read only when the `port-check` skill runs. STEM is built for one reference environment (`reference-*` in `STEM_VERSION`: macOS, Claude Code, Sonnet 5.6 medium). Everything below measures how far another environment gets without help.
 
 ## Overlay
 - `docs/agent/port/`: adapted copies of scripts (same file names) and short instruction notes. When present they take precedence over `scripts/`; the agent reads `PORT.md` first (session start prints a line).
