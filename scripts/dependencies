@@ -3,6 +3,7 @@
 # Format: name version [check command]  - the check command prints the installed version; without one the entry is a list only.
 # Checked at session start by scripts/dependency-check.sh. Install exactly this version, never a newer one.
 # 'name:also version' (no check command) accepts one more installed version without a mismatch line, for a migration window;
+# '^version' accepts that version and every later one with the same major number (minor and patch releases keep the interface).
 # installers always use the main entry. Older dependency-check.sh copies read such a line as a list-only entry and ignore it.
 backlog.md 1.57.4 backlog --version
-backlog.md:also 2.0.5
+backlog.md:also ^2.0.5

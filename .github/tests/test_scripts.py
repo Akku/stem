@@ -979,6 +979,12 @@ class DependencyCheck(SandboxRepo):
         self.fake("1.4.0"); r = self.check()
         self.assertIn("STEM expects 2.0.0", r.stdout); self.assertIn("npm i -g backlog.md@2.0.0", r.stdout)
 
+    def test_also_caret_accepts_later_versions_of_the_same_major(self):  # TASK-630
+        (self.repo / "scripts/dependencies").write_text("backlog.md 1.57.4 backlog --version\nbacklog.md:also ^2.0.5\n")
+        for v, ok in (("1.57.4", True), ("2.0.5", True), ("2.0.10", True), ("2.1.0", True), ("2.0.4", False), ("1.58.0", False), ("3.0.5", False)):
+            self.fake(v); self.assertEqual(self.check().returncode, 0 if ok else 1, v)
+        (self.bin / "backlog").unlink(); self.assertIn("DEPENDENCY MISSING", self.check().stdout)
+
     def test_missing_prints_install_command(self):
         r = self.check()
         self.assertEqual(r.returncode, 1)

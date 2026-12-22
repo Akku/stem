@@ -4,7 +4,7 @@
 #   bash scripts/dependency-check.sh --version N   print the pinned version of N (installers and docs read it from here)
 # Sources: scripts/dependencies (STEM-owned) and scripts/local/dependencies (project-owned; an entry overrides one by name).
 # Line format: name version [check command]; '#' starts a comment. Without a check command the entry is a list only.
-# 'name:also version' accepts one more installed version of name silently (migration window, TASK-488); --version still prints the main one.
+# 'name:also version' accepts one more installed version of name silently (migration window, TASK-488), '^version' also every later one of the same major (TASK-630); --version still prints the main one.
 # The check command is one simple command (split on spaces; no quotes, pipes or globs).
 # backlog.md gets the exact switch command: npm installs a pinned version, Homebrew cannot (a brew install is removed first).
 # The agent tells the user and runs the command only after the user's yes: it changes the CLI for every project on the machine.
@@ -22,7 +22,10 @@ for n in $names; do
   bin=${cmd%% *}
   have=""; command -v "$bin" >/dev/null 2>&1 && have=$($cmd 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
   [ "$have" = "$want" ] && continue
-  printf '%s\n' "$entries" | awk -v n="$n:also" -v h="$have" '$1 == n && $2 == h { f = 1 } END { exit !f }' && [ -n "$have" ] && continue
+  printf '%s\n' "$entries" | awk -v n="$n:also" -v h="$have" '
+    function from(v, min,  a, b) { split(v, a, "."); split(min, b, "."); if (a[1]+0 != b[1]+0) return 0
+      return a[2]+0 != b[2]+0 ? a[2]+0 > b[2]+0 : a[3]+0 >= b[3]+0 }
+    $1 == n && ($2 == h || (substr($2, 1, 1) == "^" && from(h, substr($2, 2)))) { f = 1 } END { exit !f }' && [ -n "$have" ] && continue
   rc=1
   fix=""
   if [ "$n" = backlog.md ]; then
