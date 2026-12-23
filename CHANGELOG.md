@@ -3,6 +3,7 @@
 Newest first. Projects read the entries newer than their `STEM_VERSION` (see `stem-update` skill). Each entry: what changed and who benefits; renames and removals get a `Migration:` line (what to rename or delete) that `stem-update` carries out.
 
 ## Unreleased
+- **Handoff hint when a task is finished (TASK-634):** when a `git commit` sets a task to `Done` and the context is above the warning threshold, the agent gets one short line to consider the handoff before the next task, once per task, also after the context warnings were already given. It only informs; continuing is fine for related tasks. Needs the PostToolUse hook; `context_warning: false` switches it off too. Migration: copy `scripts/context-check.py`.
 - **Backlog.md 2.0.5 is the pinned version (TASK-631):** new installs and the sandbox get 2.0.5; later 2.x stay accepted, 1.57.4 now gives a mismatch line with the switch command. Checked by migrating 17 real backlogs: every task stayed listed; normally only the line `backlog_data_version` is added to `backlog/config.yml`; a project with Backlog.md's own instruction block or `tags` in documents also gets those rewritten. Migration (the CLI is installed once per machine): first bring every STEM project on the machine to 2.9.0 or later and commit or back up open changes; then, after the user's yes, `npm i -g backlog.md@2.0.5`, run `backlog task list --plain` in each project and commit the changed files at once; restart running `backlog browser` servers, they keep the old version until then; copy `scripts/dependencies`.
 
 ## 2.9.0

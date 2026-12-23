@@ -680,6 +680,82 @@ class HandoffLeftovers(SandboxRepo):  # TASK-628: cleanup after the successor st
         self.assertIn("release/1.0", left); self.assertNotIn("task-7", left)
 
 
+class TaskEndHint(SandboxRepo):  # TASK-634: handoff hint when a commit closes a task above the context threshold
+    def setUp(self):
+        super().setUp()
+        self.repo = self.tmp / "p"
+        (self.repo / "backlog" / "tasks").mkdir(parents=True)
+        self.git("init", "-q")
+        self.log = self.tmp / "t.jsonl"
+        self.context(150000)
+
+    def git(self, *args, env=None):
+        r = run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "core.hooksPath=/dev/null", *args], self.repo, env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def context(self, tokens):
+        write_jsonl(self.log, [assistant("claude-opus-5-5", 1000), assistant("claude-opus-5-5", tokens)])
+
+    def commit(self, status, n=1, env=None):
+        (self.repo / "backlog" / "tasks" / ("task-%d - x.md" % n)).write_text("---\nid: TASK-%d\nstatus: %s\n---\n" % (n, status))
+        self.git("add", "-A")
+        self.git("commit", "-q", "--allow-empty", "-m", "TASK-%d: x" % n, env=env)
+
+    def hook(self, command="git add -A && git commit -m x", session="s", cwd=None):
+        event = {"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(cwd or self.repo), "transcript_path": str(self.log), "session_id": session}
+        r = run([sys.executable, str(SCRIPTS / "context-check.py")], self.tmp, {"TMPDIR": str(self.tmp)}, stdin=json.dumps(event))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"] if r.stdout else ""
+
+    def test_hint_once_per_task_also_after_the_urgent_notice(self):
+        self.context(250000)
+        self.assertIn("CONTEXT NOTICE", self.hook("ls"))
+        self.commit("To Do")
+        self.commit("Done")
+        out = self.hook()
+        self.assertIn("TASK CLOSED (TASK-1)", out)
+        self.assertIn("Continuing is fine", out)
+        self.assertNotIn("CONTEXT NOTICE", out)
+        self.assertEqual(self.hook(), "")
+        self.commit("Done", 2)
+        self.assertIn("TASK CLOSED (TASK-2)", self.hook("git -C %s commit -m x" % self.repo, cwd=self.tmp))
+
+    def test_hint_joins_the_first_context_notice_in_one_output(self):
+        self.commit("Done")
+        out = self.hook("cd %s && git commit -m x" % self.repo, cwd=self.tmp)
+        self.assertIn("CONTEXT NOTICE", out)
+        self.assertIn("TASK CLOSED (TASK-1)", out)
+
+    def test_no_hint_without_a_fresh_closing_commit(self):
+        self.hook("ls")  # spends the one context notice
+        self.commit("To Do")
+        self.assertNotIn("TASK CLOSED", self.hook())
+        self.commit("In Progress")
+        self.assertEqual(self.hook(), "")
+        self.commit("Done", env={"GIT_COMMITTER_DATE": "2020-01-01T00:00:00Z"})
+        self.assertEqual(self.hook(), "")  # rejected commit: HEAD is an old one
+        self.commit("Done", 2)
+        self.assertEqual(self.hook("backlog task edit 2 -s Done"), "")
+        self.assertEqual(self.hook('echo "git commit"'), "")
+        self.assertIn("TASK CLOSED (TASK-2)", self.hook())
+        self.commit("Done", 2)  # already Done before this commit
+        self.assertEqual(self.hook(session="other").count("TASK CLOSED"), 1)  # only the first closing commit of TASK-2 is still fresh
+
+    def test_no_hint_below_the_threshold_or_when_switched_off(self):
+        self.context(1000)
+        self.commit("Done")
+        self.assertEqual(self.hook(), "")
+        self.context(150000)
+        self.assertNotIn("TASK CLOSED", self.hook())  # seen already
+        scripts = self.repo / "scripts"
+        shutil.copytree(SCRIPTS, scripts)
+        (self.repo / "AGENTS.md").write_text("x\n")
+        (self.repo / "docs" / "agent").mkdir(parents=True)
+        (self.repo / "docs" / "agent" / "stem-config.json").write_text('{"context_warning": false}')
+        event = {"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "git commit -m x"}, "cwd": str(self.repo), "transcript_path": str(self.log), "session_id": "off"}
+        self.assertEqual(run([sys.executable, str(scripts / "context-check.py")], self.repo, {"TMPDIR": str(self.tmp)}, stdin=json.dumps(event)).stdout, "")
+
+
 class HandoffBudget(Sandbox):  # TASK-599: approved number of automatic handoffs (R-BATCHING)
     def hb(self, *a):
         return run([sys.executable, str(SCRIPTS / "handoff-budget.py"), "--config", str(self.tmp / "stem-config.json"), *a], self.tmp)
