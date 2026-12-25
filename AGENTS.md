@@ -30,7 +30,7 @@ backlog task create "<title>" -d $'Intent: ...' -l size-S --ac "<one line>" --ac
 backlog task edit <n> -s Done --check-ac 1 --check-dod 1 --append-notes $'AC#1: E2 run.sh <label> PASS <log>'
 ```
    - Done: every AC and DoD box ticked (one flag each) and a notes line starting like this or `user-accepted: <what>`; size-M/L also `Plan check: ...`. `--notes` overwrites.
-   - Status only `To Do`, `In Progress`, `Done` or as configured (no `Blocked`). Label `waiting` needs a notes line `Wait: retros-since <YYYY-MM-DD> <n>` (other kinds: `scripts/wait-check.py`).
+   - Status only `To Do`, `In Progress`, `Done` or as configured (no `Blocked`). Label `waiting` needs a notes line `Wait: retros-since <YYYY-MM-DD> <n>` or, for an event no command can detect, `Wait: manual <YYYY-MM-DD> -- <event>` (other kinds: `scripts/wait-check.py`).
 2. **Compact output** (`R-CONTEXT-OUTPUT`): run tests, builds, CI and other verbose commands via `scripts/run.sh <label> <command>`. Read the log only on failure, and only the relevant part.
 3. **One source per rule** (`R-INSTRUCTIONS`): never copy rules into other files; reference the rule ID.
 4. **Evidence has limits** (`R-VERIFY`): green CI is not proof of required manual checks. Keep missing evidence open with a concrete continuation point; an AC only later real use can prove gets a usage probe (`docs/agent/PROBES.md`). A check done by hand a second time (by you or the user): propose a tool that automates it (`R-DESIGN` "Propose missing tools").

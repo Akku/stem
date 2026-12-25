@@ -7,8 +7,12 @@ A task that is not Done declares one condition per line in its file (notes), opt
       met when <n> Done tasks (with one of the labels, if given) were updated after that commit's time
   Wait: retros-since <YYYY-MM-DD> <n>
       met when <n> retro notes (docs/agent/retros/YYYY-MM-DD[a-z].md) dated after that day exist
+  Wait: manual <YYYY-MM-DD> -- <event, and what to do then>
+      an event no command can detect (a test person, a third-party release), waiting since that date; never READY and
+      silent at session start, listed by 'wait-check.py --manual' (retro skill, 'Usage probes')
 Only these kinds exist; nothing from task text is executed. Unknown or malformed lines are reported, never run.
 Output: 'READY: TASK-x ...' per met condition, 'WAIT PROBLEM: ...' per unusable line, nothing otherwise.
+With --manual only: 'MANUAL: TASK-x since <date> (<n> days): <event>', oldest first.
 Test hook: STEM_BOOT_TIME=<epoch seconds> replaces the system boot time."""
 import datetime, os, pathlib, re, subprocess, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
@@ -59,7 +63,14 @@ def utc(ts):
     return datetime.datetime.fromtimestamp(ts, UTC).strftime("%Y-%m-%d %H:%M")
 
 
-def check(tid, args, tasks):
+def manual_since(args):
+    """Date of a well-formed 'manual' condition, else None."""
+    if len(args) != 2: return None
+    try: return datetime.datetime.strptime(args[1], "%Y-%m-%d").date() if re.fullmatch(r"\d{4}-\d\d-\d\d", args[1]) else None
+    except ValueError: return None
+
+
+def check(tid, args, todo, tasks):
     """Returns (ready message or None, problem or None)."""
     kind = args[0] if args else ""
     if kind == "reboot-since":
@@ -92,6 +103,8 @@ def check(tid, args, tasks):
                  if re.fullmatch(r"\d{4}-\d\d-\d\d[a-z]?\.md", f.name) and f.name[:10] > args[1]]
         if len(notes) < int(args[2]): return None, None
         return f"{len(notes)} of {args[2]} retros since {args[1]}", None
+    if kind == "manual":
+        return None, None if manual_since(args) and todo else "expected 'manual <YYYY-MM-DD> -- <event>'"
     return None, f"unknown kind '{kind}' (not run)"
 
 
@@ -108,8 +121,13 @@ def main():
             if m:
                 cond, _, todo = m.group(1).partition(" -- ")
                 waits.append((tid, cond.split(), todo.strip()))
+    if "--manual" in sys.argv[1:]:
+        today = datetime.date.today()
+        manual = [(manual_since(a), tid, todo) for tid, a, todo in waits if a[:1] == ["manual"] and manual_since(a) and todo]
+        for since, tid, todo in sorted(manual): print(f"MANUAL: {tid} since {since} ({(today - since).days} days): {todo}")
+        return 0
     for tid, args, todo in waits:
-        msg, problem = check(tid, args, tasks)
+        msg, problem = check(tid, args, todo, tasks)
         if problem: print(f"WAIT PROBLEM: {tid}: {problem}")
         elif msg: print(f"READY: {tid} {msg}" + (f" -> {todo}" if todo else ""))
     return 0

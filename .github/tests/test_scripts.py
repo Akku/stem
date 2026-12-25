@@ -1918,6 +1918,21 @@ class SessionStart(SandboxRepo):
         self.task(2, status="In Progress", extra="Wait: retros-since 20261120 2")
         self.assertIn("WAIT PROBLEM: TASK-2: expected 'retros-since", self.start())
 
+    def test_waiting_task_manual_is_silent_at_start_and_listed_for_the_retro(self):
+        self.task(1, status="To Do", extra="Wait: manual 2026-12-06 -- a test person is available")
+        self.task(2, status="In Progress", extra="Wait: manual 2026-11-01 -- tool 3.0 is released; then rerun")
+        self.task(3, extra="Wait: manual 2026-10-01 -- done tasks are ignored")
+        out = self.start()
+        self.assertNotIn("WAIT PROBLEM", out); self.assertNotIn("READY: TASK", out)
+        lines = run([sys.executable, "scripts/wait-check.py", "--manual"], self.repo, self.env).stdout.splitlines()
+        self.assertEqual(len(lines), 2)  # oldest first
+        self.assertRegex(lines[0], r"^MANUAL: TASK-2 since 2026-11-01 \(-?\d+ days\): tool 3\.0 is released; then rerun$")
+        self.assertRegex(lines[1], r"^MANUAL: TASK-1 since 2026-12-06 ")
+        for n, bad in enumerate(("manual -- no date", "manual 2026-13-40 -- bad date", "manual 2026-12-06"), 4):
+            self.task(n, status="To Do", extra=f"Wait: {bad}")
+            self.assertIn(f"WAIT PROBLEM: TASK-{n}: expected 'manual <YYYY-MM-DD> -- <event>'", self.start())
+        self.assertIn("scripts/wait-check.py --manual", (ROOT / ".claude/skills/retro/SKILL.md").read_text())
+
     def test_waiting_task_unknown_kind_is_reported_not_run(self):
         marker = self.tmp / "ran"
         self.task(1, status="In Progress", extra=f"Wait: touch {marker}\nWait: done-count-since HEAD;rm 3")
