@@ -51,5 +51,7 @@ Exactly these three keys: no content, paths of user data, user or machine names 
 ## Pre-commit allowance
 `scripts/check-backlog.sh` does not count an unchecked AC as open when the task is Done and the AC line carries `[probe: <id>]` with the id matching that task and AC number **and** exactly one `probe.py fire <id>` call exists in tracked files (otherwise the AC could never close). A checked box that still has a marker is reported as a stale marker (notice). Every other unchecked box still blocks Done.
 
+Backlog.md 2.0 itself refuses Done with any open AC. Only in the case above close with `backlog task edit <n> -s Done --force --check-ac <each proven one>`, then run `bash scripts/check-backlog.sh`; if it names the task, set it back to the active status (`R-BACKLOG`).
+
 ## Default profile
 The light AC profile (`AC_PROFILES.md`) becomes a setup default only after evidence: harness-only opt-in first; a retro checks that at least 80 % of probes fired and none was confirmed falsely; a separate task then offers it.

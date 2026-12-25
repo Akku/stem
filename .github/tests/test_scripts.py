@@ -2440,6 +2440,17 @@ class Probes(SandboxRepo):
         self.assertIn("Done with 2 unchecked", check().stdout)  # wrong id on #1 and a plain AC #2
 
 
+    def test_forced_done_is_refused_at_commit_unless_every_open_ac_has_a_valid_probe(self):  # TASK-642
+        run(["git", "config", "core.hooksPath", "scripts/githooks"], self.repo)
+        (self.repo / "scripts/feature.sh").write_text("python3 scripts/probe.py fire TASK-1#1 --at scripts/feature.sh:1\n")
+        note = "<!-- SECTION:NOTES:BEGIN -->\nuser-accepted: x\n<!-- SECTION:NOTES:END -->"
+        def commit(*acs):   # the file as `-s Done --force` leaves it: Done with these criteria
+            self.task(1, extra=self.AC.format("\n".join(acs)) + "\n" + note); return self.commit("TASK-1: done")
+        for acs in (["- [ ] #1 a"], ["- [ ] #1 a [probe: TASK-1#1]", "- [ ] #2 b"], ["- [ ] #1 a [probe: TASK-2#1]"], ["- [x] #1 a", "- [ ] #2 b [probe: TASK-1#2]"]):
+            r = commit(*acs); self.assertNotEqual(r.returncode, 0, acs); self.assertIn("TASK-1: Done with 1 unchecked box(es)", r.stderr)
+        r = commit("- [ ] #1 a [probe: TASK-1#1]", "- [x] #2 b"); self.assertEqual(r.returncode, 0, r.stderr)
+
+
 class PreCommit(SandboxRepo):
     def commit(self, msg):  # commit-msg hook is active together with pre-commit
         return super().commit("TASK-1: " + msg)
