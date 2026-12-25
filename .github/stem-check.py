@@ -166,7 +166,7 @@ if changed is not None:
     mode = "full" if full else "scoped"
     print(f"stem-check: {mode} run, fixture tests: " + (", ".join(sorted(selected)) or "none"))
 
-SHARDS = (("test_scripts.py", 3), ("test_retro_run.py", 1), ("test_tron.py", 4))
+SHARDS = (("test_scripts.py", 6), ("test_retro_run.py", 1), ("test_tron.py", 6))
 jobs = {}
 for fname, n in SHARDS:
     if fname not in selected:
