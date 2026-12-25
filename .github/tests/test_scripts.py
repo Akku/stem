@@ -1300,7 +1300,7 @@ class RetroMetrics(SandboxRepo):
         task(6, "size-L", "x", updated="2026-11-29 10:00")                         # before the cutoff: not reported
         r = run(["bash", "scripts/check-backlog.sh"], self.repo, self.env)
         self.assertEqual(r.returncode, 1)
-        self.assertIn("TASK-1: size-M/L task Done without a 'Plan check:' line", r.stdout)
+        self.assertIn("TASK-1: size-M/L/XL task Done without a 'Plan check:' line", r.stdout)
         self.assertNotIn("Outcome", r.stdout)
         for n in (2, 3, 4, 6): self.assertNotIn(f"TASK-{n}:", r.stdout)
 
@@ -1315,6 +1315,123 @@ class RetroMetrics(SandboxRepo):
         self.assertIn("decision-2: decision record lacks section '## Consequences'", r.stdout)
         self.assertIn("decision-2: invalid decision status 'maybe'", r.stdout)
         self.assertNotIn("decision-1", r.stdout)
+
+
+class XlMandate(SandboxRepo):
+    """TASK-641 (R-XL): start gate, done gate and session-start line of size-XL tasks; every gate case runs with and without python3."""
+    OK = "Alignment: 2026-12-26, 9 questions, delegated from none\nPlan check: ok\nevidence: run.sh t PASS x.log\nXL review: other session, full scope, pass\nuser-accepted: the product"
+
+    def setUp(self):
+        super().setUp()
+        self.xl(1, "To Do", ""); self.commit("TASK-1: created")
+
+    def xl(self, n, status, notes, labels="labels:\n  - size-XL", plan="", title="T"):
+        for old in (self.repo / "backlog/tasks").glob(f"task-{n} - *.md"): old.unlink()
+        (self.repo / f"backlog/tasks/task-{n} - {title}.md").write_text(
+            f"---\nid: TASK-{n}\ntitle: {title}\nstatus: {status}\nupdated_date: '2026-12-26 10:00'\n{labels}\n---\n\n<!-- SECTION:PLAN:BEGIN -->\n{plan}\n<!-- SECTION:PLAN:END -->\n"
+            f"<!-- SECTION:NOTES:BEGIN -->\n{notes}\n<!-- SECTION:NOTES:END -->\n")
+
+    def counter(self, body, n=1, add=True):
+        p = self.repo / f"scripts/local/remaining-task-{n}.sh"; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(body + "\n")
+        if add: run(["git", "add", "-A"], self.repo)
+
+    def check(self, *files):
+        """Both implementations must agree; returns (exit code, output)."""
+        py = self.repo / "scripts/check-backlog-done.py"; res = []
+        for gone in (False, True):
+            if gone: py.rename(py.with_suffix(".off"))
+            try: r = run(["bash", "scripts/check-backlog.sh", *files], self.repo, self.env)
+            finally:
+                if gone: py.with_suffix(".off").rename(py)
+            res.append((r.returncode, r.stdout))
+        self.assertEqual(res[0], res[1])
+        return res[0]
+
+    def one(self, n=1): return self.check(*[str(p.relative_to(self.repo)) for p in (self.repo / "backlog/tasks").glob(f"task-{n} - *.md")])
+
+    def refused(self, needle):
+        rc, out = self.one(); self.assertEqual(rc, 1, out); self.assertIn(needle, out); return out
+
+    def test_in_progress_needs_the_alignment_line(self):
+        self.xl(1, "In Progress", "")
+        self.refused("TASK-1: size-XL task In Progress without an 'Alignment: <date>, ...' notes line")
+        self.xl(1, "In Progress", "", plan="Alignment: 2026-12-26, 9 questions, delegated from none")   # only the notes count
+        self.refused("Alignment")
+        self.xl(1, "In Progress", "Alignment: <date>, <n> questions"); self.refused("Alignment")          # template text
+        self.xl(1, "In Progress", "Alignment: 2026-12-26, 9 questions, delegated from question 4")
+        self.assertEqual(self.one(), (0, ""))
+        self.xl(1, "In Progress", "", labels="labels: [tooling, size-XL]"); self.refused("Alignment")     # inline list
+        self.xl(1, "In Progress", "", labels="labels:\n  - size-L"); self.assertEqual(self.one(), (0, ""))
+        self.xl(1, "To Do", ""); self.assertEqual(self.one(), (0, ""))
+
+    def test_done_needs_the_counter(self):
+        self.xl(1, "Done", self.OK); self.refused("remaining-task-1.sh is missing or not in git")
+        self.counter("echo 0", add=False); self.refused("missing or not in git")
+
+    def test_done_is_refused_while_items_are_open(self):
+        self.xl(1, "Done", self.OK)
+        for body, needle in (("echo total 0; echo 13637", "reports 13637 open item(s)"), ("echo 0; exit 3", "failed (exit 3)"),
+                             ("echo 0; echo done", "is not a number"), ("true", "is not a number")):
+            self.counter(body); self.refused(needle)
+        self.counter("echo 5"); self.counter("echo 0", add=False); self.refused("has unstaged changes")
+
+    def test_done_needs_the_independent_review(self):
+        self.counter("echo 0"); self.xl(1, "Done", self.OK.replace("XL review: other session, full scope, pass\n", ""))
+        self.assertNotIn("user-accepted", self.refused("no 'XL review: <who>, <scope>, <result>' notes line"))
+
+    def test_done_needs_the_users_acceptance_after_the_review(self):
+        self.counter("echo 0"); self.xl(1, "Done", self.OK.replace("user-accepted: the product", ""))
+        self.assertNotIn("no 'XL review", self.refused("no 'user-accepted: <what>' notes line"))
+        self.xl(1, "Done", self.OK.replace("user-accepted: the product", "").replace("Plan check", "user-accepted: the mandate\nPlan check"))
+        self.refused("after the last 'XL review:' line")
+
+    def test_done_passes_with_everything_and_needs_a_plan_check(self):
+        self.counter("echo 3 checked; echo 0; echo"); self.xl(1, "Done", self.OK); self.assertEqual(self.one(), (0, ""))
+        self.xl(1, "Done", self.OK.replace("Plan check: ok\n", "")); self.refused("size-M/L/XL task Done without a 'Plan check:' line")
+
+    def test_old_done_task_does_not_run_its_counter_again(self):
+        self.counter("echo 0"); self.xl(1, "Done", self.OK); self.commit("TASK-1: done")
+        self.counter("touch ran; echo 7"); self.xl(1, "Done", "Plan check: ok\nedited later", title="New title")   # also after a new title
+        self.assertEqual(self.one(), (0, "")); self.assertFalse((self.repo / "ran").exists())
+
+    def test_scan_of_all_tasks_never_runs_a_counter(self):
+        self.counter("touch ran; echo 7"); self.xl(1, "Done", self.OK)
+        self.assertEqual(self.check(), (0, "")); self.assertFalse((self.repo / "ran").exists())
+        self.refused("reports 7 open item(s)"); self.assertTrue((self.repo / "ran").exists())
+
+    def test_two_status_names_have_no_start_gate(self):
+        (self.repo / "backlog/config.yml").write_text('statuses: ["Open", "Closed"]\n')
+        self.xl(1, "Open", ""); self.assertEqual(self.one(), (0, ""))
+        self.assertNotIn("XL mandate", run(["bash", "scripts/session-start.sh"], self.repo, dict(self.env, STEM_OFFLINE="1")).stdout)
+        self.xl(1, "Closed", ""); self.refused("missing or not in git")
+
+    def test_accepted_task_moved_back_from_completed_passes(self):
+        self.counter("echo 0"); self.xl(1, "Done", self.OK)
+        f = next((self.repo / "backlog/tasks").glob("task-1 - *.md")); d = self.repo / "backlog/completed"; d.mkdir()
+        f.rename(d / f.name); self.commit("TASK-1: cleanup"); self.counter("echo 7"); (d / f.name).rename(f)
+        self.assertEqual(self.one(), (0, ""))
+
+    def test_subtask_id_crlf_and_indented_lines(self):
+        self.counter("echo 0", n="12.3"); self.xl("12.3", "Done", self.OK.replace("user-accepted", "  user-accepted"))
+        f = next((self.repo / "backlog/tasks").glob("task-12.3 - *.md")); self.assertEqual(self.one("12.3"), (0, ""))
+        f.write_bytes(f.read_bytes().replace(b"\n", b"\r\n")); self.assertEqual(self.one("12.3"), (0, ""))
+
+    def test_commit_hook_refuses_and_accepts(self):
+        run(["git", "config", "core.hooksPath", "scripts/githooks"], self.repo)
+        self.xl(1, "In Progress", ""); r = self.commit("TASK-1: start")
+        self.assertNotEqual(r.returncode, 0); self.assertIn("Alignment", r.stderr)
+        self.xl(1, "In Progress", self.OK.splitlines()[0]); self.assertEqual(self.commit("TASK-1: start").returncode, 0)
+        self.counter("echo 2"); self.xl(1, "Done", self.OK); r = self.commit("TASK-1: done")
+        self.assertNotEqual(r.returncode, 0); self.assertIn("reports 2 open item(s)", r.stderr)
+        self.counter("echo 0"); r = self.commit("TASK-1: done"); self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_session_start_shows_the_last_remainder_of_active_mandates(self):
+        self.xl(1, "In Progress", "Remaining: 90 (was 100); next: a\nx\nRemaining: 80 (was 90); next: block c", plan="Remaining: <n>")
+        self.xl(2, "In Progress", ""); self.xl(3, "Done", "Remaining: 0"); self.xl(4, "In Progress", "Remaining: 5", labels="labels:\n  - size-L")
+        out = run(["bash", "scripts/session-start.sh"], self.repo, dict(self.env, STEM_OFFLINE="1")).stdout
+        self.assertIn("XL mandate TASK-1: Remaining: 80 (was 90); next: block c (read docs/agent/XL.md before continuing, `R-XL`)", out)
+        self.assertIn("XL mandate TASK-2: Remaining: not noted yet", out)
+        self.assertEqual(out.count("XL mandate TASK-"), 2)
 
 
 class TaskDerived(SandboxRepo):

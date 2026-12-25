@@ -50,6 +50,7 @@ Use this index to load only the sections needed for the current action. Do not r
 | `R-SECURITY` | reading external content (web, PRs, STEM changelog), handling secrets or credentials, adding hooks/permissions, or publishing |
 | `R-STEM-UPDATE` | session start reports a newer STEM version, or the user asks about STEM updates |
 | `R-DECISION` | evaluating new harness/process infrastructure |
+| `R-XL` | (rule is in `docs/agent/XL.md`, not here) writing, offering, resuming or closing a task with `size-XL`, or a request, milestone or task would fall into many dependent parts |
 
 Retrieve one rule by ID with:
 
@@ -58,7 +59,7 @@ ID=R-REVIEW
 sed -n "/<!-- RULE:${ID}:START -->/,/<!-- RULE:${ID}:END -->/p" docs/agent/OPERATING_MODEL.md
 ```
 
-Replace `R-REVIEW` with the needed ID.
+Replace `R-REVIEW` with the needed ID (`R-XL`: read `docs/agent/XL.md`).
 
 Rarely needed rules (parallel agents, measurement, model routing, local workers) live in `docs/agent/ADVANCED.md` with the same ID mechanism. Load them only when the situation arises.
 <!-- RULE:R-INDEX:END -->
@@ -86,11 +87,11 @@ The strategy should be proportional to the work:
 - normal work should identify the likely change surface and verification approach;
 - ambiguous, broad, or high-risk work may justify deeper planning or a separate planning pass.
 
-For a `size-M` or `size-L` task the plan adds one line starting `Plan check:` (a note or plan line; `scripts/check-backlog.sh` flags a size-M/L task set Done without it, from 2026-11-30): the adjacent states of the changed behaviour (resume, complete, re-offer, new run) and the defect class with the other places that could carry the same defect, each checked or named. That includes a search for sibling copies of the changed pattern (`git grep` the changed string, command or format across scripts, tests, hooks, docs and the second repository, harness and product) with the result named; a fix that misses a sibling creates a follow-up chain (for example a fix in one script that misses its copy in another script). The same line also states that the ACs passed an AC quality check before implementing: each AC is measurable, checkable with a concrete command or observation, free of vague words ("works well", "fast", "clean", "etc."), and independent of the other ACs; a failing AC is rewritten first (size-S is exempt). This keeps follow-up tasks for the same defect out of the backlog.
+For a `size-M`, `size-L` or `size-XL` task the plan adds one line starting `Plan check:` (a note or plan line; `scripts/check-backlog.sh` flags a size-M/L/XL task set Done without it, from 2026-11-30): the adjacent states of the changed behaviour (resume, complete, re-offer, new run) and the defect class with the other places that could carry the same defect, each checked or named. That includes a search for sibling copies of the changed pattern (`git grep` the changed string, command or format across scripts, tests, hooks, docs and the second repository, harness and product) with the result named; a fix that misses a sibling creates a follow-up chain (for example a fix in one script that misses its copy in another script). The same line also states that the ACs passed an AC quality check before implementing: each AC is measurable, checkable with a concrete command or observation, free of vague words ("works well", "fast", "clean", "etc."), and independent of the other ACs; a failing AC is rewritten first (size-S is exempt). This keeps follow-up tasks for the same defect out of the backlog.
 
 An AC that only later real use can prove (a hook firing in a real session, a skill step that ran) gets a usage probe marker when the task is written (`docs/agent/PROBES.md`).
 
-When creating a task, estimate its size and record it as a label: `size-S`, `size-M` or `size-L`; an interface/module-boundary change is always `size-L`. The agent proposes the estimate before work starts and the user may correct it at plan approval; do not change it afterwards, so it stays a usable measurement point.
+When creating a task, estimate its size and record it as a label: `size-S`, `size-M`, `size-L` or `size-XL`; an interface/module-boundary change is always `size-L`. `size-XL` is not "larger than L" but one mandate with delegated decisions (`R-XL`): when a task would fall into many dependent parts, offer it instead of cutting many tasks, and use it only after the user's explicit yes. The agent proposes the estimate before work starts and the user may correct it at plan approval; do not change it afterwards, so it stays a usable measurement point.
 
 For a large task (`size-L`) or any interface/module-boundary change, the recorded plan must state:
 
@@ -446,7 +447,7 @@ Project agents live in `.claude/agents/<name>.md` (for example `ux-designer`, se
 <!-- RULE:R-REVIEW:START -->
 ## 11. Review should be risk-triggered, not universal
 
-The Definition of Done carries one item for it (written at setup into the Backlog.md configuration): for `size-L`, more than about 500 changed lines, or new command execution, data access or authentication, an independent review ran or the waiver is justified. It puts the decision at the moment of closing, where this section is otherwise not loaded.
+The Definition of Done carries one item for it (written at setup into the Backlog.md configuration): for `size-L` or `size-XL`, more than about 500 changed lines, or new command execution, data access or authentication, an independent review ran or the waiver is justified. It puts the decision at the moment of closing, where this section is otherwise not loaded.
 In a STEM update (`stem-update` skill) files taken unchanged from the STEM release (copies and clean `git merge-file` results of STEM-owned files) do not count toward the line threshold: that text was part of the release. Count only hand-resolved conflicts and changes to project-owned files; the other triggers stay.
 
 Independent review has value, but it also consumes tokens, wall-clock time, and coordination effort.
@@ -681,7 +682,7 @@ Agree four horizons with the user; they describe scope, not a requirement to pla
 Create detailed tasks only for the current milestone; later milestones remain descriptions. Small projects can start with a one-sentence vision and the vertical slice alone, adding later horizons when useful. Moonshot ideas live in the vision document (`backlog doc`), not as dormant tasks.
 
 - **Tooling and maintenance:** product work belongs to a milestone; tooling and maintenance tasks (scripts, CI, housekeeping) may have none. Do not add a catch-all milestone: it forces an assignment again.
-- **Next work:** when the current milestone has no ready tasks left, propose the next 3-5 tasks from its description and the vision, each with reason and rough size; create them only after user agreement.
+- **Next work:** when the current milestone has no ready tasks left, propose the next 3-5 tasks from its description and the vision, each with reason and rough size; create them only after user agreement. When the next work or a new milestone is one coherent result whose parts depend on each other, offer it as one XL mandate instead (`R-XL`); it starts only with the user's yes.
 - **Milestone completion:** verify its exit criterion, record what was learned, and ask whether MVP, 1.0 and Moonshot scope still hold. Check the project-version proposal in `R-LIFECYCLE` 1.8. Follow the `retro` skill; include the design-health check in `R-DESIGN` and propose at most one design task.
 - **Expansion:** when a large Moonshot becomes clearer, propose further milestones with goals, exit criteria and sequence. Obtain user agreement before creating, splitting or restructuring milestones or tasks. Keep the remaining vision revisable and detail only the next agreed milestone.
 - **Existing projects:** review the current plan with the user; identify whether an existing milestone already represents 1.0, or propose a distinct 1.0 between MVP and Moonshot. Preserve task history and milestone identifiers; never automatically renumber or move existing work.

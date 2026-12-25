@@ -4484,7 +4484,9 @@ def check_milestone(root, milestone, cfg_path=None, smoke=True, uid=None):
         for _, n, t in acs:
             if is_probe(t) and PROBE.search(t).group(1) != f"{tid}#{n}":
                 fails.append(f"{tid} AC#{n}: probe marker must be '[probe: {tid}#{n}]' (docs/agent/PROBES.md)")
-        if not any(re.fullmatch(r"size-[sml]", l) for l in labels_of(text)):
+        if "size-xl" in labels_of(text):  # TASK-641: a mandate with delegated decisions is not a ready, separately checked task
+            fails.append(f"{tid}: size-XL is one mandate with delegated decisions and its own close (R-XL, docs/agent/XL.md), not a Tron task; run it in its own session or cut it into size-S/M/L tasks")
+        elif not any(re.fullmatch(r"size-[sml]", l) for l in labels_of(text)):
             fails.append(f"{tid}: no size label (size-S, size-M or size-L)")
     if tron.get("sweep", True) is not False:
         sw = root / f"docs/agent/tron/SWEEP-{milestone}.md"

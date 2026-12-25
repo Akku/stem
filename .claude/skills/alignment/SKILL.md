@@ -12,6 +12,13 @@ Rules: `R-CONCEPT` (product/UI direction), `R-DESIGN`, `R-AUTONOMY` (do not inve
 3. **One question at a time**, in dependency order (a decision others depend on comes first). Each question: why it matters in one sentence, 2-3 options, your recommendation. Questions the user can hardly judge: decide yourself and record the assumption.
 4. **Stop** when no open decision could change the plan materially, when the budget is used, or when the user says stop. Then list the assumptions you made.
 5. **Write the result down** where it lives (one place): vision doc or PRD (`backlog doc`), or acceptance criteria in the tasks, with date; new domain terms into `docs/GLOSSARY.md` if the project has one. Only then plan and create tasks.
-6. Offer a batch if the resulting tasks are related (`R-BATCHING`).
+6. Offer a batch if the resulting tasks are related (`R-BATCHING`). If the result is one coherent product, milestone or feature whose parts depend on each other, offer it as one XL mandate instead (`R-XL`, `docs/agent/XL.md`); it starts only with the user's explicit yes, after the section below.
+
+## Before an XL task (mandatory, detailed)
+Read `docs/agent/XL.md` first; it says what to cover and what the finished mandate contains. Differences to the steps above:
+- Never skip it, also when the request looks clear. After an earlier alignment confirm its decisions in one message and ask only what is still open.
+- No question budget: ask until every point `R-XL` lists is settled. Still one question at a time, in dependency order, with a recommendation.
+- **Every question carries the option "From here on you decide"** (in the user's language). Once chosen, ask no further alignment questions, decide the rest and record each point as `Assumption: ...`. What `R-XL` always sends back to the user stays with the user.
+- End with the finished mandate and all assumptions in one message and wait for the user's yes. Then write the `Alignment: ...` line from `R-XL` into the task notes; the commit hook refuses the task In Progress without it.
 
 If a step did not fit or you deviated from it: `Learning: skill alignment: <what> -> <change>` in the task notes (`R-LEARNING`).

@@ -18,16 +18,52 @@ for f in backlog/completed/*.md backlog/archive/tasks/*.md; do
   case "$f" in backlog/completed/*) ;; *) [ "$(status_of "$f")" = "$ST_DONE" ] || continue ;; esac
   echo "Done task outside backlog/tasks: $f (never run 'backlog cleanup' or archive a Done task; move the file back to backlog/tasks, R-BACKLOG)"; bad=1
 done
-# TASK-444/TASK-334: for tasks set Done on or after STEM_PLAN_CHECK_SINCE (default 2026-11-30): a size-M/L task needs a 'Plan check:' line
+# TASK-444/TASK-334: for tasks set Done on or after STEM_PLAN_CHECK_SINCE (default 2026-11-30): a size-M/L/XL task needs a 'Plan check:' line
 # (adjacent states, defect class, sibling-copy search; R-LIFECYCLE plan rules).
 since_pc=${STEM_PLAN_CHECK_SINCE:-2026-11-30}
+# TASK-641 (R-XL): the counter of an XL task runs only for named task files (the commit hook), never in a scan of all tasks (session start, CI).
+if [ $# -gt 0 ]; then xl_count=1; else xl_count=0; fi
 # TASK-481: the Done checks run in ONE python process (scripts/check-backlog-done.py; the shell loop below spawned ~15 processes per Done task and took
 # minutes on a mature backlog). The shell loop stays as fallback for hosts without python3; a python failure is reported as a problem, never as ok.
+xl_was_done() {  # HEAD already holds this task (by ID: a retitled task has a new file name) as Done
+  local pre p; pre=$(basename "$1"); pre="${pre%% - *} - "
+  while IFS= read -r p; do
+    case "${p##*/}" in "$pre"*) git show "HEAD:$p" 2>/dev/null | grep -qE "$ST_DONE_RE" && return 0 ;; esac
+  done < <(git -c core.quotePath=false ls-tree -r --name-only HEAD backlog/tasks backlog/completed backlog/archive/tasks 2>/dev/null)
+  return 1
+}
+xl_checks_shell() {  # FILE ID STATUS; same gates and texts as xl_problems in check-backlog-done.py (without its time limit)
+  local s out rc last notes msg; notes=$(notes_of "$1"); msg="$2: size-XL task Done but"
+  if [ "$3" = "$ST_ACTIVE" ]; then
+    [ "$ST_ACTIVE" = "$ST_TODO" ] && return   # only two status names: no start gate possible
+    printf '%s\n' "$notes" | grep -qE '^[[:space:]]*Alignment:[[:space:]]*[0-9]{4}-[0-9]{2}-[0-9]{2}' || { echo "$2: size-XL task In Progress without an 'Alignment: <date>, ...' notes line (align with the user first); R-XL, docs/agent/XL.md"; bad=1; }
+    return
+  fi
+  xl_was_done "$1" && return
+  s="scripts/local/remaining-$(printf %s "$2" | tr 'A-Z' 'a-z').sh"; out=""
+  if [ ! -f "$s" ] || [ -z "$(git ls-files -- "$s" 2>/dev/null)" ]; then out="the counter $s is missing or not in git"
+  elif [ -n "$(git diff --name-only -- "$s" 2>/dev/null)" ]; then out="the counter $s has unstaged changes (stage the version that counts)"
+  elif [ "$xl_count" = 1 ]; then
+    last=$(bash "$s" 2>/dev/null </dev/null); rc=$?; last=$(printf '%s\n' "$last" | awk 'NF{l=$0} END{gsub(/^[[:space:]]+|[[:space:]]+$/,"",l); print l}')
+    if [ "$rc" -ne 0 ]; then out="the counter $s failed (exit $rc)"
+    elif ! [[ $last =~ ^[0-9]+$ ]]; then out="the last output line of $s is not a number"
+    elif ! [[ $last =~ ^0+$ ]]; then out="the counter $s reports $last open item(s)"; fi
+  fi
+  [ -z "$out" ] || { echo "$msg $out; R-XL, docs/agent/XL.md"; bad=1; }
+  if ! printf '%s\n' "$notes" | grep -qE '^[[:space:]]*XL review:[[:space:]]*[^<[:space:]]'; then
+    echo "$msg no 'XL review: <who>, <scope>, <result>' notes line (independent review); R-XL, docs/agent/XL.md"; bad=1
+    printf '%s\n' "$notes" | grep -qE '^[[:space:]]*user-accepted:[[:space:]]*[^<[:space:]]' || { echo "$msg no 'user-accepted: <what>' notes line (only the user accepts); R-XL, docs/agent/XL.md"; bad=1; }
+  elif ! printf '%s\n' "$notes" | awk '/^[[:space:]]*XL review:[[:space:]]*[^<[:space:]]/{a=0} /^[[:space:]]*user-accepted:[[:space:]]*[^<[:space:]]/{a=1} END{exit !a}'; then
+    echo "$msg no 'user-accepted: <what>' notes line after the last 'XL review:' line (only the user accepts); R-XL, docs/agent/XL.md"; bad=1
+  fi
+}
 done_checks_shell() {
 for f in "${files[@]}"; do
   [ -f "$f" ] || continue
-  [ "$(status_of "$f")" = "$ST_DONE" ] || continue
-  id=$(awk -F': ' '/^id:/{print $2; exit}' "$f")
+  st=$(status_of "$f"); [ "$st" = "$ST_DONE" ] || [ "$st" = "$ST_ACTIVE" ] || continue
+  id=$(awk -F': ' '/^id:/{print $2; exit}' "$f" | tr -d "\r'\"")
+  if is_xl "$f"; then xl_checks_shell "$f" "$id" "$st"; fi
+  [ "$st" = "$ST_DONE" ] || continue
   open=$(grep -c '^- \[ \] #' "$f" || true)
   # Usage probe (docs/agent/PROBES.md): an unchecked AC with its own '[probe: <this task>#<ac>]' marker may stay open
   # while exactly one 'probe.py fire <id>' call exists in the staged/tracked code (backlog, docs and .github excluded).
@@ -41,7 +77,7 @@ for f in "${files[@]}"; do
   if [ "$open" -gt 0 ]; then echo "$id: Done with $open unchecked box(es) (an AC only later real use can prove: usage probe, docs/agent/PROBES.md)"; bad=1; fi
   upd_d=$(awk -F"'" '/^updated_date:/{print substr($2,1,10); exit}' "$f")
   if [ -n "$upd_d" ] && [ ! "$upd_d" \< "$since_pc" ]; then
-    if grep -qE '^  - size-[ML]$' "$f" && ! grep -q '^Plan check:' "$f"; then echo "$id: size-M/L task Done without a 'Plan check:' line (adjacent states, defect class, search for sibling copies; R-LIFECYCLE plan rules)"; bad=1; fi
+    if grep -qE '^  - size-([ML]|XL)$' "$f" && ! grep -q '^Plan check:' "$f"; then echo "$id: size-M/L/XL task Done without a 'Plan check:' line (adjacent states, defect class, search for sibling copies; R-LIFECYCLE plan rules)"; bad=1; fi
   fi
   for dep in $(awk '/^dependencies:/{d=1; next} d&&/^  - /{print $2; next} d{exit}' "$f"); do
     pre=$(echo "${dep%-*}" | tr 'A-Z' 'a-z'); n=${dep##*-}   # honours custom task prefixes and zero-padded ids
@@ -51,7 +87,7 @@ for f in "${files[@]}"; do
 done
 }
 if command -v python3 >/dev/null 2>&1 && [ -f scripts/check-backlog-done.py ]; then
-  pyout=$(STEM_PLAN_CHECK_SINCE=$since_pc python3 scripts/check-backlog-done.py "${files[@]}"); pyrc=$?
+  pyout=$(STEM_PLAN_CHECK_SINCE=$since_pc STEM_XL_COUNT=$xl_count python3 scripts/check-backlog-done.py "${files[@]}"); pyrc=$?
   while IFS= read -r ln; do
     case "$ln" in
       '') ;;

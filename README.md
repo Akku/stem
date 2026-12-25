@@ -172,6 +172,7 @@ Based on each project's own documentation as of November 2026; these projects ch
 | `docs/agent/OPERATING_MODEL.md` | Rules with stable IDs (`R-*`), loaded selectively |
 | `docs/agent/model-classes.json` | Which model families get the shorter `lean` reminders at session start; every other model gets the full rules |
 | `docs/agent/ADVANCED.md` | Rarely needed rules (parallelism, measurement, routing, local models) |
+| `docs/agent/XL.md` | Rule `R-XL`: a large undertaking as one mandate with delegated decisions (label `size-XL`) |
 | `docs/agent/TRON.md` | Tron mode rule `R-TRON` (module `tron`) |
 | `docs/TRON-GUIDE.md` / `docs/TRON-GUIDE.de.md` | Tron mode user guide (EN/DE) |
 | `docs/agent/EXPERIMENTS.md` | Hypotheses, metrics, baselines and evidence grades for cost-carrying rules |

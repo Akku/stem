@@ -22,7 +22,7 @@ def sizes(repo):
         if not m:
             continue
         t = f.read_text(errors="ignore")[:1500]
-        s = re.search(r"size-([SML])\b", t)
+        s = re.search(r"size-(XL|[SML])\b", t)
         out[m.group(1)] = s.group(1) if s else "unsized"
     return out
 
@@ -52,7 +52,7 @@ def main(repo, label, since):
         b[0] += 1; b[1] += c; b[2] += m
     if not by:
         print(f"{label}: meta per task size: no commit names a task")
-    for s in ("S", "M", "L", "unsized"):
+    for s in ("S", "M", "L", "XL", "unsized"):
         if s in by:
             t, c, m = by[s]
             print(f"{label}: size {s}: {t} tasks, {c / t:.1f} commits/task, meta share {pct(m, c)} (per task, releases excluded)")

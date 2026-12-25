@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""TASK-481: the per-task Done checks of scripts/check-backlog.sh in ONE process (the shell loop spawned ~15 processes per Done task).
-Usage: check-backlog-done.py FILE...   (env STEM_PLAN_CHECK_SINCE, run from the repository root)
+"""TASK-481: the per-task Done checks (and the XL gates, TASK-641) of scripts/check-backlog.sh in ONE process (the shell loop spawned ~15 processes per Done task).
+Usage: check-backlog-done.py FILE...   (env STEM_PLAN_CHECK_SINCE, STEM_XL_COUNT=0 skips running XL counters, STEM_XL_TIMEOUT seconds; run from the repository root)
 Prints problem lines as the shell did. Exit 1 when a problem was printed."""
 import os, pathlib, re, subprocess, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
@@ -22,6 +22,64 @@ def stamp(text, key, n):   # awk -F"'" '/^key:/{print substr($2,1,n); exit}'
     return parts[1].replace("T", " ", 1)[:n] if len(parts) > 1 else ""   # backlog.md >= 1.57 writes 'YYYY-MM-DDTHH:MM:SSZ'
 
 
+def is_xl(text):
+    fm = re.match(r"---\s*\n(.*?)^---", text, re.S | re.M)
+    m = re.search(r"^labels:(.*(?:\n[ \t]*-.*)*)", fm.group(1), re.M) if fm else None
+    return bool(m) and "size-xl" in [x.strip(" \t\r'\"[]").lower() for x in re.split(r",|\n[ \t]*-", m.group(1))]
+
+
+def git(*args):
+    r = subprocess.run(["git", *args], capture_output=True, text=True, errors="replace")
+    return r.stdout if r.returncode == 0 else ""
+
+
+def was_done(path):
+    """True when HEAD already holds this task (found by its ID, a retitled task gets a new file name) as Done."""
+    prefix = os.path.basename(path).split(" - ")[0] + " - "   # completed/archive: a Done task moved back to backlog/tasks was accepted before
+    old = [p for p in git("ls-tree", "-r", "-z", "--name-only", "HEAD", "backlog/tasks", "backlog/completed", "backlog/archive/tasks").split("\0")
+           if os.path.basename(p).startswith(prefix)]
+    return any(field(git("show", "HEAD:" + p), "status") == ST.done for p in old)
+
+
+def xl_counter(tid):
+    """Problem with the remainder counter of an XL task, or '' when it reports 0."""
+    script = f"scripts/local/remaining-{tid.lower()}.sh"
+    if not os.path.isfile(script) or not git("ls-files", "--", script):
+        return f"the counter {script} is missing or not in git"
+    if git("diff", "--name-only", "--", script):
+        return f"the counter {script} has unstaged changes (stage the version that counts)"
+    if os.environ.get("STEM_XL_COUNT") == "0":
+        return ""
+    limit = int(os.environ.get("STEM_XL_TIMEOUT", "600"))
+    try:
+        r = subprocess.run(["bash", script], capture_output=True, text=True, errors="replace", timeout=limit, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return f"the counter {script} did not finish within {limit} s"
+    if r.returncode != 0:
+        return f"the counter {script} failed (exit {r.returncode})"
+    last = (r.stdout.strip().splitlines() or [""])[-1].strip()
+    if not re.fullmatch(r"[0-9]+", last):
+        return f"the last output line of {script} is not a number"
+    return "" if int(last) == 0 else f"the counter {script} reports {int(last)} open item(s)"
+
+
+def xl_problems(path, text, tid):
+    """R-XL gates: In Progress needs the alignment line; the change to Done needs counter 0, the independent review and then the user's acceptance."""
+    m = re.search(r"<!-- SECTION:NOTES:BEGIN -->(.*?)<!-- SECTION:NOTES:END -->", text, re.S)
+    notes = m.group(1) if m else ""
+    if field(text, "status") == ST.active:   # with only two status names 'active' is the to-do status: no start gate possible
+        return [] if ST.active == ST.todo or re.search(r"^[ \t]*Alignment:[ \t]*\d{4}-\d{2}-\d{2}", notes, re.M) else ["size-XL task In Progress without an 'Alignment: <date>, ...' notes line (align with the user first)"]
+    if was_done(path):
+        return []
+    out = [p for p in [xl_counter(tid)] if p]
+    review = [x.start() for x in re.finditer(r"^[ \t]*XL review:[ \t]*[^<\s]", notes, re.M)]
+    if not review:
+        out.append("no 'XL review: <who>, <scope>, <result>' notes line (independent review)")
+    if not re.search(r"^[ \t]*user-accepted:[ \t]*[^<\s]", notes[review[-1]:] if review else notes, re.M):
+        out.append("no 'user-accepted: <what>' notes line" + (" after the last 'XL review:' line" if review else "") + " (only the user accepts)")
+    return ["size-XL task Done but " + p for p in out]
+
+
 def main(files):
     texts = {}
     for f in files:
@@ -40,9 +98,14 @@ def main(files):
     bad = 0
     for f in files:
         text = texts.get(f)
-        if text is None or field(text, "status") != ST.done:
+        if text is None or field(text, "status") not in (ST.done, ST.active):
             continue
         tid = field(text, "id")
+        if is_xl(text):
+            for p in xl_problems(f, text, tid):
+                print(f"{tid}: {p}; R-XL, docs/agent/XL.md"); bad = 1
+        if field(text, "status") != ST.done:
+            continue
         opn = len(OPEN.findall(text))
         ac = re.search(r"<!-- AC:BEGIN -->.*?<!-- AC:END -->", text, re.S)
         for ln in (ac.group(0).splitlines() if ac else []):
@@ -59,8 +122,8 @@ def main(files):
             print(f"{tid}: Done with {opn} unchecked box(es) (an AC only later real use can prove: usage probe, docs/agent/PROBES.md)"); bad = 1
         upd_d = stamp(text, "updated_date", 10)
         if upd_d and not upd_d < since_pc:
-            if re.search(r"^  - size-[ML]$", text, re.M) and not re.search(r"^Plan check:", text, re.M):
-                print(f"{tid}: size-M/L task Done without a 'Plan check:' line (adjacent states, defect class, search for sibling copies; R-LIFECYCLE plan rules)"); bad = 1
+            if re.search(r"^  - size-(?:[ML]|XL)$", text, re.M) and not re.search(r"^Plan check:", text, re.M):
+                print(f"{tid}: size-M/L/XL task Done without a 'Plan check:' line (adjacent states, defect class, search for sibling copies; R-LIFECYCLE plan rules)"); bad = 1
         m = re.search(r"^dependencies:[ \t]*\n((?:  - .*\n?)*)", text, re.M)
         for dl in (m.group(1).splitlines() if m else []):
             dep = dl.split()[1] if len(dl.split()) > 1 else ""

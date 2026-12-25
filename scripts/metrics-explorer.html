@@ -444,7 +444,7 @@ function rQuality(){
  const done=F.T.filter(t=>t.status===ST.done&&F.inP(t._u));
  const grid=el('div',{class:'grid'});
  // cycle
- const sizes=[['S','Size S'],['M','Size M'],['L','Size L'],[null,'No size']];
+ const sizes=[['S','Size S'],['M','Size M'],['L','Size L'],['XL','Size XL'],[null,'No size']];
  const groups=sizes.map(([k,l])=>{const ts=done.filter(t=>(t.size||null)===k&&ok(t.cycle_h));return{l,v:ts.map(t=>t.cycle_h),ids:ts.map(t=>t.id)}}).filter(g=>g.v.length);
  const c1=el('div',{class:'chart',id:'ch-cyc'});
  grid.append(panel('Cycle time by size label','Created to last update of Done tasks closed in the period (log scale). Box = middle 50 %, thick mark = median. "Last update" can be later than the real finish.',

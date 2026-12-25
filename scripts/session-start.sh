@@ -125,6 +125,14 @@ if command -v backlog >/dev/null 2>&1 && { [ -d backlog ] || [ -d .backlog ]; };
 else
   echo "backlog not initialised (follow SETUP.md)"
 fi
+# TASK-641: every active XL mandate with its last noted remainder; the line names the rule file, so a resumed session loads it
+if [ -z "$tron" ] && [ -d backlog/tasks ] && [ "$ST_ACTIVE" != "$ST_TODO" ]; then
+  while IFS= read -r f; do
+    [ -n "$f" ] && grep -qE "$ST_ACTIVE_RE" "$f" && is_xl "$f" || continue
+    rem=$(notes_of "$f" | grep '^[[:space:]]*Remaining:' | tail -1 | sed 's/^[[:space:]]*//' | cut -c1-300)
+    echo "XL mandate $(sed -n 's/^id: *//p' "$f" | head -1 | tr -d "\r'\""): ${rem:-Remaining: not noted yet} (read docs/agent/XL.md before continuing, \`R-XL\`)"
+  done < <(grep -liE 'size-xl' backlog/tasks/*.md 2>/dev/null)
+fi
 # retro due hint: Done tasks changed since the last retro notes commit (docs/agent/retros/YYYY-MM-DD.md)
 if [ -d backlog/tasks ]; then
   # shellcheck disable=SC2010  # names are fixed YYYY-MM-DD[a-z].md files; the grep is the filter

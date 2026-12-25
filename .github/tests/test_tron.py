@@ -2531,6 +2531,11 @@ class Check(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("READY", r.stdout); self.assertIn("start: scripts/tron.py run --milestone m-9", r.stdout); self.assertIn("2 h", r.stdout); self.assertIn("WITHOUT -d", r.stdout)
 
+    def test_size_xl_is_rejected_with_its_reason(self):  # TASK-641
+        self.task("TASK-1", labels="  - size-XL\n"); self.commit()
+        self.fails_with("TASK-1: size-XL is one mandate with delegated decisions")
+        self.assertNotIn("no size label", self.check().stdout)
+
     # TASK-388: preflight (start conditions of an unattended run) inside the check
     def test_host_data_sweep_plan_and_stop(self):
         self.task("TASK-1", labels="  - host-data\n  - size-S\n")

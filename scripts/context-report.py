@@ -179,7 +179,7 @@ def main():
                         p = i.get("file_path", "") if n == "Read" else ""
                         sm = re.search(r"\.claude/skills/([^/]+)/SKILL\.md", p)
                         if sm: skills[sm.group(1)] += 1
-                        if re.search(r"(ADVANCED|GLOSSARY|ARCHITECTURE|PITFALLS|NEXT_RETRO|LEARNINGS|HANDOFF)\.md$|docs/agent/stacks/", p): docs[os.path.basename(p)] += 1
+                        if re.search(r"(ADVANCED|XL|GLOSSARY|ARCHITECTURE|PITFALLS|NEXT_RETRO|LEARNINGS|HANDOFF)\.md$|docs/agent/stacks/", p): docs[os.path.basename(p)] += 1
             elif r.get("type") == "user" and not r.get("isMeta") and not r.get("isSidechain") and "/subagents/" not in f and (isinstance(m.get("content"), str) or any(isinstance(b, dict) and b.get("type") == "text" for b in m.get("content") or [])):
                 user_msgs += 1   # typed by the user (tool results and subagent records excluded); a human-effort proxy
             if r.get("type") == "attachment" and NOTICE.search(json.dumps(r)): events.append(("notice", None))
@@ -226,7 +226,7 @@ def main():
         print("  %.1fM tok-turns | %d chars | %s | %d turns after" % (e / 1e6, s, lb, after))
     print("\nusage of optional material (retro: use deliberately, keep, or remove):")
     known = set()
-    for f in ("docs/agent/OPERATING_MODEL.md", "docs/agent/ADVANCED.md"):
+    for f in ("docs/agent/OPERATING_MODEL.md", "docs/agent/ADVANCED.md", "docs/agent/XL.md"):
         if os.path.exists(f): known |= set(re.findall(r"<!-- RULE:(R-[A-Z-]+):START -->", open(f, encoding="utf-8").read())) - {"R-INDEX"}
     print("  rules loaded by ID:", dict(rules.most_common()) or "none")
     if known: print("  rules never loaded:", ", ".join(sorted(known - set(rules))) or "none")

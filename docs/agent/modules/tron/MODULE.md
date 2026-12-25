@@ -4,6 +4,9 @@ purpose: Tron mode: build one approved milestone unattended with runner, gate an
 when_useful: Projects with a prepared milestone, clear acceptance criteria and budget for unattended agent sessions; not for small projects
 version: 1
 refs:
+  - file: docs/agent/XL.md
+    after: "for XL the user approves goal, limits and authority"
+    line: "Tron (`R-TRON`) instead runs a milestone of ready, separately checked tasks."
   - file: docs/agent/ADVANCED.md
     after: "| `R-ROUTING` |"
     line: "| `R-TRON` | Tron mode (optional module): rule is in `docs/agent/TRON.md`, not here |"

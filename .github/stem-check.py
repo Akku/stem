@@ -18,7 +18,12 @@ for f in ("docs/agent/OPERATING_MODEL.md", "docs/agent/ADVANCED.md"):
     indexed = set(re.findall(r"\| `(R-[A-Z-]+)` \|", table))
     rules = set(starts) - {"R-INDEX"}
     if f.endswith("ADVANCED.md"): indexed -= {"R-TRON"}  # pointer row of the tron module (rule lives in TRON.md)
+    if f.endswith("OPERATING_MODEL.md"):  # pointer row: R-XL lives in its own file, loaded only for size-XL
+        if "R-XL" not in indexed: err(f"{f}: index row for R-XL missing")
+        indexed -= {"R-XL"}
     if indexed != rules: err(f"{f}: index mismatch: {sorted(indexed ^ rules)}")
+
+if re.findall(r"<!-- RULE:R-XL:(START|END) -->", (root / "docs/agent/XL.md").read_text()) != ["START", "END"]: err("XL.md: R-XL markers missing")
 
 # shell scripts parse
 for s in list((root / "scripts").glob("*.sh")) + [root / "scripts/githooks/pre-commit", root / "scripts/githooks/pre-push", root / "scripts/githooks/commit-msg", root / ".github/bump-version.sh"]:
