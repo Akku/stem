@@ -1154,6 +1154,13 @@ class RetroMetrics(SandboxRepo):
         self.assertRegex(out, r"size S: 1 tasks, 2\.0 commits/task, meta share 50 %")
         self.assertRegex(out, r"size unsized: 1 tasks, 1\.0 commits/task, meta share 0 %")
 
+    def test_report_lists_run_time_per_label(self):  # run_stats.py
+        self.task(1); self.commit("TASK-1 done")
+        (self.repo / ".agent-logs").mkdir(exist_ok=True)
+        (self.repo / ".agent-logs/runs.tsv").write_text("1790000000\tunit\tPASS\t0\t120.0\t1.0\tx.log\n")
+        out = run(["bash", "scripts/retro-metrics.sh", "2000-01-01"], self.repo, self.env).stdout
+        self.assertIn("unit: 1 runs, 2.0 min, median 120s, outliers 0", out)
+
     def test_counts_tasks_and_untracked_commits(self):
         self.task(1); self.task(2, status="To Do"); self.commit("TASK-1 done")
         (self.repo / "x.txt").write_text("x"); self.commit("quick fix without id")
@@ -2714,6 +2721,60 @@ class RunWrapper(Sandbox):
         self.assertIn("evidence: run.sh chk PASS %s/agent-logs/" % self.tmp, r.stdout)
 
 
+class RunTimes(Sandbox):
+    """run.sh records each run in runs.tsv; run_stats.py prints RUN TIME hints and the cost per label."""
+    def history(self, *walls, label="t", status="PASS", start=1_790_000_000):
+        path = self.tmp / "runs.tsv"
+        with open(path, "a") as fh:
+            for i, w in enumerate(walls):
+                fh.write(f"{start + i}\t{label}\t{status}\t0\t{w}\t1.0\tx.log\n")
+        return path
+
+    def notice(self):
+        r = run([sys.executable, str(SCRIPTS / "run_stats.py"), "notice", str(self.tmp / "runs.tsv")], self.tmp)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+    def test_run_sh_records_label_result_wall_and_cpu(self):
+        env = {"AGENT_LOG_DIR": str(self.tmp / "logs")}
+        r = run(["bash", str(SCRIPTS / "run.sh"), "my tests", "bash", "-c", "exit 3"], self.tmp, env)
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        self.assertNotIn("RUN TIME", r.stdout)
+        f = (self.tmp / "logs/runs.tsv").read_text().rstrip("\n").split("\t")
+        self.assertEqual(f[1:4], ["my_tests", "FAIL", "3"])
+        self.assertGreaterEqual(float(f[4]), 0); self.assertGreaterEqual(float(f[5]), 0)
+        self.assertTrue((self.tmp / "logs" / f[6]).is_file())
+
+    def test_far_slower_run_gets_a_hint_and_normal_runs_do_not(self):
+        self.history(*[70] * 10, 90)
+        self.assertEqual(self.notice(), "")
+        self.history(1300, status="FAIL")  # a hang usually ends as a failure
+        self.assertIn("RUN TIME: t took 1300s, normal is 70s", self.notice())
+        self.assertIn("\tNOTICE\tslow\t", (self.tmp / "runs.tsv").read_text())
+
+    def test_too_little_history_stays_silent(self):
+        self.history(10, 10, 10, 900)
+        self.assertEqual(self.notice(), "")
+
+    def test_grown_label_gets_one_hint_per_30_days(self):
+        self.history(*[11] * 30, *[44] * 10)
+        self.assertIn("RUN TIME: t now takes 44s, earlier 11s", self.notice())
+        self.history(44, start=1_790_100_000)
+        self.assertEqual(self.notice(), "")
+        self.history(44, start=1_790_000_000 + 31 * 86400)
+        self.assertIn("now takes 44s", self.notice())
+
+    def test_report_shows_cost_per_label(self):
+        self.history(10, 20, 30, label="unit")
+        self.history(*[70] * 10, 1300, label="e2e")
+        self.notice()
+        r = run([sys.executable, str(SCRIPTS / "run_stats.py"), "report", str(self.tmp / "runs.tsv")], self.tmp)
+        self.assertIn("(14 runs, 34 min", r.stdout)
+        self.assertIn("run time notices: 1 slow, 0 grown", r.stdout)
+        self.assertIn("e2e: 11 runs, 33.3 min, median 70s, outliers 1 (longest 1300s)", r.stdout)
+        self.assertIn("unit: 3 runs, 1.0 min, median 20s, outliers 0", r.stdout)
+
+
 class RetroTopics(Sandbox):
     """scripts/retro-topics.py: selection order, rotation, resumability, local overrides, bad input."""
     def setUp(self):
@@ -2745,6 +2806,24 @@ class RetroTopics(Sandbox):
 
     def state(self):
         return json.loads((self.tmp / "docs/agent/retro-topics-state.json").read_text())
+
+    def test_run_time_signals_need_measurements(self):  # run_stats.py record
+        self.catalog([{"id": "m", "kind": "repeatable", "title": "M", "ask": "q", "signal": {"type": "run_minutes", "days": 14, "min": 240}},
+                      {"id": "n", "kind": "repeatable", "title": "N", "ask": "q", "signal": {"type": "run_notices", "days": 14, "min": 2}}], cooldown=None)
+        self.assertEqual([g for g in self.topics_of("--dry-run")[1] if g[1] == "signal"], [])  # no record
+        (self.tmp / ".agent-logs").mkdir()
+        at = int(time.mktime((2026, 10, 25, 12, 0, 0, 0, 0, -1)))
+        old = at - 30 * 86400
+        rows = [f"{at}\tt\tPASS\t0\t15000.0\t1.0\tx.log", f"{old}\tt\tNOTICE\tslow\t900.0\t70.0\tx.log",
+                f"{at}\tt\tNOTICE\tslow\t900.0\t70.0\tx.log"]
+        (self.tmp / ".agent-logs/runs.tsv").write_text("\n".join(rows) + "\n")
+        r, got = self.topics_of("--dry-run")
+        self.assertIn(("m", "signal"), got)
+        self.assertNotIn(("n", "signal"), got)  # one notice in the window, the old one does not count
+        with open(self.tmp / ".agent-logs/runs.tsv", "a") as fh: fh.write(rows[-1] + "\n")
+        r, got = self.topics_of("--dry-run")
+        self.assertIn(("n", "signal"), got)
+        self.assertIn("2 RUN TIME notices (t; threshold 2)", r.stdout)
 
     def test_waiting_label_is_not_counted_as_in_progress(self):
         self.catalog([t for t in self.topics if t["id"] == "wip"], cooldown=None)

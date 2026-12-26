@@ -524,7 +524,7 @@ Practical points:
 - A bug-fix criterion is E2-proven only by a red-green test (red→green: fails before the fix, passes after it); name the test in the evidence line.
 - Run suites via `scripts/run.sh`; load only failing sections of a log.
 - At a task run only the tests affected by the task's own change (compare with the point where the task started); when a change is central or cannot be attributed, run more. The full suite runs before a release, and in CI after a push where the project has CI.
-- Keep tests economical: (1) slow tests (browser, real database, many subprocesses) live apart from the fast ones (own folder, tag or command) and run at a task only when it touches what they cover; (2) every run has a time limit, per test and for the whole run, so a hanging test ends as a failure; (3) more parallel workers shorten the wait, not the compute: to save compute, run fewer tests or make the slow ones cheaper.
+- Keep tests economical: (1) slow tests (browser, real database, many subprocesses) live apart from the fast ones (own folder, tag or command) and run at a task only when it touches what they cover; (2) every run has a time limit, per test and for the whole run, so a hanging test ends as a failure; (3) more parallel workers shorten the wait, not the compute: to save compute, run fewer tests or make the slow ones cheaper. `scripts/run.sh` records every run and prints a `RUN TIME:` line when a run is far slower than usual or a label has grown: check for a hang or cut the cost, and tell the user in one line.
 - A probe firing in `probes.jsonl` proves only that the code ran in a real session, not that its result was right; test runs never count as firing (`docs/agent/PROBES.md`).
 <!-- RULE:R-VERIFY:END -->
 

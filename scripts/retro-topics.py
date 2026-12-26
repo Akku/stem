@@ -15,6 +15,8 @@ the earlier answer (resumable). --dry-run records nothing. Exit 2: unusable cata
 import argparse, datetime as dt, json, os, pathlib, re, subprocess, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 import stem_status
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import run_stats
 ST = stem_status.load()   # TASK-484: status names (To Do / In Progress / Done by default)
 
 CATALOG, LOCAL, STATE = "docs/agent/retro-topics.json", "docs/agent/retro-topics.local.json", "docs/agent/retro-topics-state.json"
@@ -116,6 +118,27 @@ class Ctx:
 def sig_done_since_topic(c, t, p):
     n = c.done_since(c.last_run(t["id"]))
     return n, p["min"], f"{n} Done tasks since this topic last ran (threshold {p['min']})"
+
+
+def runs_since(c, t, days):
+    """run.sh runs and notices of the last `days` days, at most back to the day the topic last ran."""
+    start = max(filter(None, [c.last_run(t["id"]), c.now - dt.timedelta(days=days)]))
+    epoch = dt.datetime.combine(start, dt.time()).timestamp()
+    runs, notices = run_stats.load(c.root / ".agent-logs/runs.tsv")
+    return [r for r in runs if r.start >= epoch], [n for n in notices if n.start >= epoch]
+
+
+def sig_run_minutes(c, t, p):
+    """Measured time of all scripts/run.sh runs; no record means no signal."""
+    runs, _ = runs_since(c, t, p.get("days", 14))
+    n = round(sum(r.wall for r in runs) / 60)
+    return n, p["min"], f"scripts/run.sh ran {n} minutes in the last {p.get('days', 14)} days or since this topic last ran (threshold {p['min']})"
+
+
+def sig_run_notices(c, t, p):
+    """RUN TIME notices: a run far slower than usual or a label that grew."""
+    _, notices = runs_since(c, t, p.get("days", 14))
+    return len(notices), p["min"], f"{len(notices)} RUN TIME notices ({', '.join(sorted({n.label for n in notices})) or 'none'}; threshold {p['min']})"
 
 
 def sig_days_since_topic(c, t, p):

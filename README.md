@@ -166,7 +166,7 @@ Based on each project's own documentation as of November 2026; these projects ch
 | `scripts/handoff-budget.py` | Handoff budget of an approved batch: how many automatic session switches remain (`docs/agent/stem-config.json`) |
 | `scripts/handoff-leftovers.py` | After a handoff: tells old leftovers from files in use, removes merged, clean, idle agent worktrees and branches |
 | `scripts/hooks/manifest.json`, `scripts/hooks-sync.py`, `scripts/hooklib.py`, `docs/agent/HOOKS.md` | One source for the hooks: the manifest names every guard and its wiring per agent; the generator writes the agents' config files and the support table; the shared reader handles each agent's hook input |
-| `scripts/run.sh` | Compact output for tests/CI/CLI (exit code preserved, full log in git-ignored `.agent-logs/`, `evidence:` pointer for task notes; uncited logs older than 30 days are pruned) |
+| `scripts/run.sh` | Compact output for tests/CI/CLI (exit code preserved, full log in git-ignored `.agent-logs/`, `evidence:` pointer for task notes; uncited logs older than 30 days are pruned); `scripts/run_stats.py` records each run's time and reports runs that are far slower than usual |
 | `scripts/sandbox.sh`, `docker/` | Optional: run Claude Code inside a Docker container (project only in a volume; `--strict` network mode) |
 | `scripts/session-start.sh` | Session start summary (branch, changes, tasks, handoff); changes no project files, `STEM_OFFLINE=1` for no network |
 | `docs/agent/OPERATING_MODEL.md` | Rules with stable IDs (`R-*`), loaded selectively |
