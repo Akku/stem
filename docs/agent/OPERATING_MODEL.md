@@ -111,7 +111,7 @@ Keep the change aligned with the task. Newly discovered work should be captured 
 
 ### 1.4 Verify with the cheapest reliable mechanism
 
-Use targeted deterministic checks during the inner loop and the repository's required final verification before completion.
+Verify a task with the project's command for affected tests (`Affected tests` in `AGENTS.md`). The full suite is not a condition for completing a task; `R-VERIFY` says when more or everything runs.
 
 Prefer linters, static analysis, tests, type checks, integration tests, browser checks, smoke tests, security checks, and reproducible evaluators over asking an LLM to simulate the same verification.
 
@@ -497,7 +497,7 @@ Before adding another agent, ask whether a deterministic tool can answer the sam
 
 Prefer tests, static analysis, linting, type checks, security checks, smoke tests, integration tests, browser checks, and reproducible evaluations over an LLM simulating those checks.
 
-The ideal project exposes a small number of well-documented verification entry points: one obvious final verification command plus targeted commands for faster inner loops.
+A project documents two verification commands in `AGENTS.md`: `Affected tests` (at a task) and `All tests` (release, CI). If the first is missing, pick the affected tests by hand and propose setting the command up (`R-DESIGN` "Propose missing tools").
 
 However, every verification mechanism has a proof boundary. Do not let a green result imply more than it actually tested.
 
@@ -524,6 +524,7 @@ Practical points:
 - A bug-fix criterion is E2-proven only by a red-green test (red→green: fails before the fix, passes after it); name the test in the evidence line.
 - Run suites via `scripts/run.sh`; load only failing sections of a log.
 - At a task run only the tests affected by the task's own change (compare with the point where the task started); when a change is central or cannot be attributed, run more. The full suite runs before a release, and in CI after a push where the project has CI.
+- Keep tests economical: (1) slow tests (browser, real database, many subprocesses) live apart from the fast ones (own folder, tag or command) and run at a task only when it touches what they cover; (2) every run has a time limit, per test and for the whole run, so a hanging test ends as a failure; (3) more parallel workers shorten the wait, not the compute: to save compute, run fewer tests or make the slow ones cheaper.
 - A probe firing in `probes.jsonl` proves only that the code ran in a real session, not that its result was right; test runs never count as firing (`docs/agent/PROBES.md`).
 <!-- RULE:R-VERIFY:END -->
 

@@ -3246,6 +3246,28 @@ class StemConfig(Sandbox):
         self.assertNotIn("hook entry and `scripts/context-check.py`", s); self.assertIn("docs/agent/stem-config.json", s)
 
 
+class EconomicalTests(unittest.TestCase):  # TASK-644
+    def read(self, rel): return (ROOT / rel).read_text()
+
+    def test_setup_and_template_use_the_same_two_labels(self):
+        agents, setup = self.read("AGENTS.md"), self.read("SETUP.md")
+        for label in ("Affected tests", "All tests"):
+            self.assertRegex(agents, "(?m)^- " + label); self.assertIn("`" + label + "`", setup)
+        self.assertNotIn("final verification", setup)
+
+    def test_rules_do_not_ask_for_the_full_suite_at_a_task(self):
+        model = self.read("docs/agent/OPERATING_MODEL.md")
+        self.assertNotIn("final verification", model)
+        rule = model.split("<!-- RULE:R-VERIFY:START -->")[1].split("<!-- RULE:R-VERIFY:END -->")[0]
+        for text in ("only the tests affected", "slow tests", "time limit", "not the compute"): self.assertIn(text, rule)
+
+    def test_stem_update_check_finds_the_template_line_but_not_an_old_project(self):
+        cmd = re.search(r"`grep -n '([^']+)' AGENTS\.md`", self.read(".claude/skills/stem-update/SKILL.md"))
+        self.assertIsNotNone(cmd)
+        self.assertRegex(self.read("AGENTS.md"), "(?m)" + cmd.group(1))
+        self.assertNotRegex("- Goal: x\n- Verify: `scripts/run.sh test npm test`\n", "(?m)" + cmd.group(1))
+
+
 class HookLib(Sandbox):
     """Shared hook input reader: the same fields for Claude Code and Codex input."""
     def lib(self):

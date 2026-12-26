@@ -72,11 +72,21 @@ Always activate the pre-commit hook with `git config core.hooksPath scripts/gith
 backlog init "<project name>" --defaults $(backlog init --help | grep -q -- --no-agent-instructions && echo --no-agent-instructions || echo --agent-instructions none)
 backlog config get autoCommit   # must be false: code and task changes are committed together
 ```
-The `$(...)` part picks the option your Backlog.md version knows (1.57: `--agent-instructions none`, 2.0: `--no-agent-instructions`); it keeps STEM's `AGENTS.md`/`CLAUDE.md` intact. Afterwards confirm both files are unchanged. Run `backlog instructions overview` once and `backlog config --help` to see how to set a Definition of Done; add a short DoD (if code changed: verification run via `scripts/run.sh`, where a text-only change (docs, rules, skill files) counts as verified by a green run of the project's check within the last 24 hours; every acceptance criterion has evidence, or the missing evidence is recorded in the notes with a continuation point; code and task changes committed together; for `size-L` or `size-XL`, more than about 500 changed lines, or new command execution, data access or authentication: independent review ran or the waiver is justified, `R-REVIEW`). Done tasks with unchecked boxes are rejected by the pre-commit hook (`scripts/check-backlog.sh`); chore tasks use `--no-dod-defaults`. Design, decision and documentation tasks have no code to verify, so the first item must be conditional.
+The `$(...)` part picks the option your Backlog.md version knows (1.57: `--agent-instructions none`, 2.0: `--no-agent-instructions`); it keeps STEM's `AGENTS.md`/`CLAUDE.md` intact. Afterwards confirm both files are unchanged. Run `backlog instructions overview` once and `backlog config --help` to see how to set a Definition of Done; add a short DoD (if code changed: affected tests (`R-VERIFY`) run via `scripts/run.sh`, where a text-only change (docs, rules, skill files) counts as verified by a green run of the project's check within the last 24 hours; every acceptance criterion has evidence, or the missing evidence is recorded in the notes with a continuation point; code and task changes committed together; for `size-L` or `size-XL`, more than about 500 changed lines, or new command execution, data access or authentication: independent review ran or the waiver is justified, `R-REVIEW`). Done tasks with unchecked boxes are rejected by the pre-commit hook (`scripts/check-backlog.sh`); chore tasks use `--no-dod-defaults`. Design, decision and documentation tasks have no code to verify, so the first item must be conditional.
 
 ## 6. Adapt the harness to the project goal
 - Fill the "Project specifics" block in `AGENTS.md` (goal, stack, verification commands) and delete the HTML comment above it. Keep it under ~15 lines.
-- Make sure there is one obvious final verification command and fast targeted ones; document them in `AGENTS.md`. Always via `scripts/run.sh <label> <command>`.
+- Set up **two test commands** and enter both under "Project specifics" in `AGENTS.md`, keeping the labels `Affected tests` and `All tests` (`stem-update` looks for the first); always via `scripts/run.sh <label> <command>`. Principles (slow tests apart, time limits): `R-VERIFY`. `<base>` is the commit where the task started (on a branch `git merge-base HEAD main`; uncommitted work on `main`: `HEAD`):
+
+  | Tool | Affected tests (at a task) | All tests (release, CI) |
+  | --- | --- | --- |
+  | Vitest | `npx vitest run --changed <base>` | `npx vitest run` |
+  | Jest | `npx jest --changedSince=<base>` | `npx jest` |
+  | Playwright | `npx playwright test --only-changed=<base>` | `npx playwright test` |
+  | pytest | `pytest --testmon` (plugin `pytest-testmon`, compares with its last run) | `pytest` |
+  | Go | `go test ./...` (reuses cached results of unchanged packages) | `go test -count=1 ./...` |
+
+  Other tools: the runner's own selection by changed files, else one command per module or folder. The selection follows imports, so it misses changes in data, configuration or a server the tests call: then run more. No tests yet: enter the commands with the first test (walking skeleton, step 7).
 - Claude Code: add the project's verification commands to `permissions.allow` in `.claude/settings.json` as narrow patterns (e.g. `Bash(scripts/run.sh test npm test)`); never a wildcard on `scripts/run.sh` (it runs arbitrary commands).
 - `AGENTS.md` stays minimal: no project overview or architecture prose, only requirements the agent cannot infer from the code (`R-SECURITY`, retro budget check).
 - Do not edit hook files (see 1b). The sandbox is offered only with Tron (see 1b).
@@ -95,7 +105,7 @@ Create 3–7 tasks for M1 with `backlog task create ... -m <milestone>` (check `
 If the vision or a milestone is one coherent result whose parts depend on each other, offer once to build it as one XL mandate instead of single tasks (`R-XL`, `docs/agent/XL.md`): it starts only with the user's explicit yes and after its own alignment.
 
 ## 8. Project README, commit and report
-Replace STEM's `README.md`/`README.de.md` with a short project README (goal, how to run, verification command); keep `START_HERE.md`/`STARTE_HIER.md`/`STEM_VERSION`/`CHANGELOG.md` unless the user wants them removed.
+Replace STEM's `README.md`/`README.de.md` with a short project README (goal, how to run, both test commands); keep `START_HERE.md`/`STARTE_HIER.md`/`STEM_VERSION`/`CHANGELOG.md` unless the user wants them removed.
 Remove STEM maintenance files that do not belong in a project: `.github/workflows/stem-check.yml`, `.github/workflows/learning-pr.yml`, `.github/stem-check.py`, `.github/check_select.py`, `.github/rule-reach.py`, `.github/retired-names.py`, `.github/tests/`, `.github/bump-version.sh`, `.github/ISSUE_TEMPLATE/` (field reports go to STEM's repository), `CONTRIBUTING.md` (about contributing to STEM), and the STEM logo `docs/assets/` (only used by the STEM README). Leave the scripts in `scripts/` as they are: a branch marked "STEM maintainer only" is inactive once these files are gone, and an edited STEM script shows up as a conflict in every later `stem-update`. Replace STEM's `LICENSE` (MIT, STEM's license) with the project's own choice: ask the user; if unsure, delete it and say that no license means all rights reserved.
 
 
