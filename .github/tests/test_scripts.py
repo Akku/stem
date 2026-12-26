@@ -3589,9 +3589,11 @@ class DoneSinceBatch(SandboxRepo):
         sys.path.insert(0, str(pathlib.Path(__file__).parent))
         import scale_fixture
         scale_fixture.build(fx, 450)
-        t = time.time(); r = run(["bash", "scripts/session-start.sh"], fx, self.env); took = time.time() - t
-        budget = 20 if os.environ.get("CI") else 10  # TASK-531: GitHub macos-latest ran 11.3 s where a Mac takes about 5 s
-        self.assertLess(took, budget, f"session-start took {took:.1f}s on 450 tasks (budget {budget} s, TASK-481)")
+        # CPU seconds, not wall time: on a busy machine the wall time tripled (3.6 s alone, 10.3 s beside other shards, 22 s on GitHub macOS) with the script unchanged at 2.1 s CPU.
+        import resource
+        cpu = lambda: sum(resource.getrusage(resource.RUSAGE_CHILDREN)[:2])
+        before = cpu(); r = run(["bash", "scripts/session-start.sh"], fx, self.env); took = cpu() - before
+        self.assertLess(took, 10, f"session-start used {took:.1f} CPU seconds on 450 tasks (budget 10, normal about 2; TASK-481)")
         self.assertIn("Rules: see AGENTS.md", r.stdout)  # ran to the end
 
 
