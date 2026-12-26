@@ -24,7 +24,7 @@ Folder trust and hook trust are separate. In a terminal at the project root, sta
 
 ## Skills and context
 
-`.agents/skills` links to the same sources in `.claude/skills`. A readable `SKILL.md` proves file access only. To claim native skill discovery, observe the project's skill in Codex's native skill listing and, where supported, invoke it by name. An automated probe run (development harness TASK-110, codex-cli 0.166.0) observed fresh-project setup and the project skills in Codex's native skill listing; it read `SKILL.md` files rather than invoking skills through the UI. A later shell `cd` does not prove the task's startup skill catalog was refreshed.
+`.agents/skills` links to the same sources in `.claude/skills`. A readable `SKILL.md` proves file access only. To claim native skill discovery, observe the project's skill in Codex's native skill listing and, where supported, invoke it by name. An automated probe run (STEM development, codex-cli 0.166.0) observed fresh-project setup and the project skills in Codex's native skill listing; it read `SKILL.md` files rather than invoking skills through the UI. A later shell `cd` does not prove the task's startup skill catalog was refreshed.
 
 `.codex/hooks.json` runs `scripts/context-check.py` on `UserPromptSubmit` and after Bash or `apply_patch` via `PostToolUse`. It reads the latest available `token_count` from `transcript_path`. A tool result may only be reflected in a later usage record. Automatic checks share warning levels with `scripts/run.sh`. During batches, run `python3 scripts/context-check.py --auto` at task boundaries (`R-BATCHING`). It looks up the log via `CODEX_THREAD_ID`. Do not invent a token count or treat the session-start handoff-size warning as a context-window warning.
 
@@ -32,7 +32,7 @@ Folder trust and hook trust are separate. In a terminal at the project root, sta
 
 ## CLI trial on 2026-12-14
 
-In an isolated CLI 0.166.0 run with simulated token counts, the model received one notice per level during five tool calls without another prompt (stem-development TASK-582). The test added and deleted disposable files. Post-tool warnings cannot prevent edits. No patch blocking or compaction hooks are installed. Desktop delivery of the new warning remains unverified.
+In an isolated CLI 0.166.0 run with simulated token counts, the model received one notice per level during five tool calls without another prompt. The test added and deleted disposable files. Post-tool warnings cannot prevent edits. No patch blocking or compaction hooks are installed. Desktop delivery of the new warning remains unverified.
 
 ## Desktop trial on 2026-12-14
 

@@ -175,7 +175,7 @@ def status(name, have, want, dec):
     return "declined" if (name, norm(want)) in dec else "update"
 
 
-HEADER = ("# Declined dependency versions (TASK-486). One line per dependency and version: name version declined DATE reason.\n"
+HEADER = ("# Declined dependency versions. One line per dependency and version: name version declined DATE reason.\n"
           "# A declined version is not proposed again by the full retro; a newer one is.\n")
 
 

@@ -120,6 +120,10 @@ for f in ("README.md", "README.de.md"):
 rn = subprocess.run([sys.executable, str(root / ".github/retired-names.py"), str(root)], capture_output=True, text=True)
 if rn.returncode: err(rn.stdout.strip())
 
+# no task ID of STEM's own backlog in texts a project reads (.github/task-ids.py, TASK-623)
+ti = subprocess.run([sys.executable, str(root / ".github/task-ids.py"), str(root)], capture_output=True, text=True)
+if ti.returncode: err((ti.stdout or ti.stderr).strip())
+
 # no active file points at an archived (off) module file (.github/module-pointers.py, TASK-356)
 mp = subprocess.run([sys.executable, str(root / ".github/module-pointers.py"), str(root)], capture_output=True, text=True)
 if mp.returncode: err(mp.stdout.strip())

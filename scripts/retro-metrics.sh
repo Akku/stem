@@ -70,7 +70,7 @@ commit_stats() {  # $1 = repo path, $2 = label
   echo "$2: harness-product sync commits $sync ($([ "$all" -gt 0 ] && echo $((100*sync/all)) || echo 0) % of commits; high values mean changes exist twice)"
   echo "$2: $all commits, $hand handoff, $notask without task ID ($([ "$all" -gt 0 ] && echo $((100*notask/all)) || echo 0) %), fix/review $(git -C "$1" log --since="$sincefull" --format=%s | grep -ciE 'fix|review' || true)"
   up=$(git -C "$1" rev-list --count '@{u}..HEAD' 2>/dev/null || echo 0)
-  if [ "${up:-0}" -gt 0 ]; then oldest=$(git -C "$1" log '@{u}..HEAD' --format=%ct | tail -1); age=$(( ( $(date +%s) - oldest ) / 86400 )); echo "$2: waiting on user: $up commit(s) not pushed, oldest $age day(s) (TASK-448)"; else echo "$2: waiting on user: no unpushed commits"; fi
+  if [ "${up:-0}" -gt 0 ]; then oldest=$(git -C "$1" log '@{u}..HEAD' --format=%ct | tail -1); age=$(( ( $(date +%s) - oldest ) / 86400 )); echo "$2: waiting on user: $up commit(s) not pushed, oldest $age day(s)"; else echo "$2: waiting on user: no unpushed commits"; fi
 }
 commit_stats . "this repo"
 if [ -n "$py" ] && [ -f scripts/user-waits.py ]; then $py scripts/user-waits.py 2>/dev/null; fi   # TASK-594: ACs marked [user] (R-LIFECYCLE 1.5)
@@ -127,7 +127,7 @@ done
 fi
 if [ "$m_ok" = 1 ]; then
 echo "post-acceptance record (derived from git): $dv_rw rework commit(s), $dv_min min after Done, in $dv_t of $done_p accepted tasks; later defects $dv_def (fix commits of other tasks naming a Done task)"
-echo "user corrections after Done (derived from transcripts, TASK-517): $cr_n in $cr_t accepted tasks with a linked session (tasks without one are unknown, not 0)"
+echo "user corrections after Done (derived from transcripts): $cr_n in $cr_t accepted tasks with a linked session (tasks without one are unknown, not 0)"
 else
 echo "post-acceptance record (derived from git): not available without python3"
 fi
@@ -188,7 +188,7 @@ for i, (t1, s1, ids1, f1) in enumerate(commits):
         for a in ids1 & done:
             pairs.setdefault(a, set()).update(ids2); fixes.add((t2, s2))
 detail = ", ".join(f"{a} <- {'/'.join(sorted(b))}" for a, b in sorted(pairs.items()))
-print(f"escaped defects (fix commits within 7 days touching files of Done tasks of another task; one per fix commit, TASK-513): {len(fixes)}" + (f" ({len(pairs)} tasks affected: {detail})" if pairs else ""))
+print(f"escaped defects (fix commits within 7 days touching files of Done tasks of another task; one per fix commit): {len(fixes)}" + (f" ({len(pairs)} tasks affected: {detail})" if pairs else ""))
 PY
 fi
 if [ -f scripts/context-report.py ] && [ -n "$py" ]; then

@@ -9,7 +9,7 @@ Some ACs wait for usage ("the hook fires in a real session", "retro step X ran")
 In the AC text of the task file, once at the end of the line:
 
 ```
-- [ ] #3 Session start prints the report line in a real session [probe: TASK-221#3]
+- [ ] #3 Session start prints the report line in a real session [probe: TASK-7#3]
 ```
 
 - Id = `<task id>#<ac number>` and must name the task and AC it stands on (checked).
@@ -20,7 +20,7 @@ In the AC text of the task file, once at the end of the line:
 One call in the feature code, at the place that proves the usage:
 
 ```
-python3 scripts/probe.py fire TASK-221#3 --at scripts/session-start.sh:61
+python3 scripts/probe.py fire TASK-7#3 --at scripts/session-start.sh:61
 ```
 
 - `--at` is the source location of the call (file, optional `:line` or a name). One call per id.
@@ -31,7 +31,7 @@ python3 scripts/probe.py fire TASK-221#3 --at scripts/session-start.sh:61
 Git-versioned, one JSON object per firing, append-only:
 
 ```
-{"id":"TASK-221#3","ts":"2026-11-12T09:41:07Z","at":"scripts/session-start.sh:61"}
+{"id":"TASK-7#3","ts":"2026-11-12T09:41:07Z","at":"scripts/session-start.sh:61"}
 ```
 
 Exactly these three keys: no content, paths of user data, user or machine names (privacy). Several firings of one id are fine.
@@ -45,7 +45,7 @@ Exactly these three keys: no content, paths of user data, user or machine names 
 ## Commands (scripts/probe.py)
 - `fire <id> --at <loc>`: append a line (see above).
 - `report`: one line for session start, `probes: N open, M fired (<ids>)`, nothing when there are none. A fired probe is the agent's order to close it now (not a hint): evidence line, tick the AC, remove marker and call in the same commit.
-- `stray`: one line for session start and a notice from `check-backlog.sh` for each `probe.py fire` call in tracked code (backlog, docs, .github excluded) whose AC is closed or has no marker: remove the call so productive code stays free of probes (TASK-616). Silent when there are none.
+- `stray`: one line for session start and a notice from `check-backlog.sh` for each `probe.py fire` call in tracked code (backlog, docs, .github excluded) whose AC is closed or has no marker: remove the call so productive code stays free of probes. Silent when there are none.
 - `orphans`: the list the retro uses.
 
 ## Pre-commit allowance

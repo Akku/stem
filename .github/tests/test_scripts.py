@@ -1238,7 +1238,7 @@ class RetroMetrics(SandboxRepo):
         u = lambda t: {"type": "user", "timestamp": t, "message": {"content": "hm"}}
         write_jsonl(d / "aaaaaaaa-s.jsonl", [u("2026-10-23T11:50:00Z"), u("2026-10-23T12:03:00Z"), u("2026-10-23T12:08:00Z"), u("2026-10-23T12:09:00Z")])
         out = run(["bash", "scripts/retro-metrics.sh", "2000-01-01"], self.repo, env).stdout
-        self.assertIn("user corrections after Done (derived from transcripts, TASK-517): 3 in 1 accepted tasks with a linked session", out)
+        self.assertIn("user corrections after Done (derived from transcripts): 3 in 1 accepted tasks with a linked session", out)
 
     def test_repo_option_adds_second_repository(self):
         self.task(1); self.commit("TASK-1 done")
@@ -1253,7 +1253,7 @@ class RetroMetrics(SandboxRepo):
         (self.repo / "src.txt").write_text("b"); self.commit("TASK-1: fix own typo")  # same task: not escaped
         (self.repo / "other.txt").write_text("o"); self.commit("TASK-2: fix unrelated file")  # no shared file
         out = run(["bash", "scripts/retro-metrics.sh", "2000-01-01"], self.repo, self.env).stdout
-        self.assertIn("TASK-513): 0", out)
+        self.assertIn("one per fix commit): 0", out)
         (self.repo / "src.txt").write_text("c"); self.commit("TASK-2: fix broken feature")
         out = run(["bash", "scripts/retro-metrics.sh", "2000-01-01"], self.repo, self.env).stdout
         self.assertIn("TASK-513): 1 (1 tasks affected: TASK-1 <- TASK-2)", out)
@@ -1630,7 +1630,7 @@ class ScopedDispatch(Sandbox):
         self.dispatch.mkdir()
         cloned = run(["git", "clone", "-q", "--no-local", "--depth=1", "--no-tags", str(ROOT), str(self.repo)], self.tmp)
         self.assertEqual(cloned.returncode, 0, cloned.stderr)
-        for path in (".github/stem-check.py", ".github/check_select.py", ".github/tests/shard.py", ".github/module-pointers.py", "scripts/module.py"):
+        for path in (".github/stem-check.py", ".github/check_select.py", ".github/tests/shard.py", ".github/module-pointers.py", ".github/task-ids.py", "scripts/module.py"):
             shutil.copy2(ROOT / path, self.repo / path)
         for fixture in (self.repo / ".github/tests").glob("test_*.py"):
             fixture.write_text(
@@ -3007,6 +3007,29 @@ class RetiredNames(Sandbox):
         self.assertIn("docs/a.md:2: kit-update", r.stdout)
         self.assertNotIn("CHANGELOG", r.stdout)
         self.assertNotIn("b.md", r.stdout)
+
+
+class TaskIdsInProjectTexts(Sandbox):
+    """TASK-623: .github/task-ids.py fails when a text for projects names a task of STEM's own backlog."""
+    def check(self, root):
+        return run([sys.executable, str(ROOT / ".github/task-ids.py"), str(root)], self.tmp)
+
+    def test_current_product_passes(self):
+        r = self.check(ROOT)
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_planted_ids_fail_and_comments_examples_history_pass(self):
+        for d in ("docs/agent", "scripts", ".github/tests"): (self.tmp / d).mkdir(parents=True)
+        (self.tmp / "docs/agent/A.md").write_text("ok\nrule (TASK-622)\nuse TASK-<n> or TASK-7\n")
+        (self.tmp / "docs/agent/topics.json").write_text('{"why": "decided in TASK-505.3"}\n')
+        (self.tmp / "scripts/a.py").write_text('"""doc TASK-100"""\n# note TASK-101\nprint("hint (TASK-102)")\n')
+        (self.tmp / "scripts/a.sh").write_text('# note TASK-103\necho "hint TASK-104"  # why TASK-105\n')
+        (self.tmp / ".github/tests/t.md").write_text("TASK-106\n")
+        (self.tmp / "CHANGELOG.md").write_text("TASK-107\n")
+        r = self.check(self.tmp)
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(r.stdout.splitlines()[1:], [
+            "docs/agent/A.md:2: TASK-622", "docs/agent/topics.json:1: TASK-505.3", "scripts/a.py:3: TASK-102", "scripts/a.sh:2: TASK-104"])
 
 
 class LargeReadWarn(Sandbox):

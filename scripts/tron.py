@@ -1038,7 +1038,7 @@ def platform_note(platform):
     return (f"Acceptance platform: {platform} (the scenario's 'Platform:' line, approved before the run). Only this platform counts: "
             f"exercise every AC and scenario step on {platform}. A flow that works only on another platform does not meet the AC: "
             f"report it as a defect naming {platform}, not as a pass. Check the platform of every 'AC#<n>: E2' line in the task notes: "
-            f"an E2 line whose check ran on another platform counts at most as E1 (TASK-437); report it as a finding.")
+            f"an E2 line whose check ran on another platform counts at most as E1; report it as a finding.")
 
 
 def worker_platform_note(platform):
@@ -4631,7 +4631,7 @@ def main(argv=None):
     rt.add_argument("--root", default=".", help="project root (default: current directory)")
     df = sub.add_parser("defect", help="record a defect you found after a run (task, text); notes whether the evaluator had passed the task")
     df.add_argument("--run", dest="run_id", help="run id (default: the latest run)")
-    df.add_argument("--task", help="task id, e.g. TASK-12")
+    df.add_argument("--task", help="task id, e.g. TASK-7")
     df.add_argument("--text", help="what is wrong, in one line")
     df.add_argument("--none", action="store_true", help="you found no (further) defect: makes the metric evaluator_misses known")
     df.add_argument("--config", help="config file (default: docs/agent/stem-config.json)")
