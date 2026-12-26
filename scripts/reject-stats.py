@@ -5,13 +5,18 @@ Usage: reject-stats.py SINCE [--until T] [--tasks N] [--all-projects]   (called 
   --all-projects   every project on this machine instead of this one (rate per commit command only)
 Counts a message only at the start of an output line and only in results of commands that run "git commit" (hooks) or "backlog" (CLI),
 so reading the hook source or test output does not count. One count per kind and command; copies of a session count once.
-Limit: output that a command hides (>/dev/null, tail) is not seen."""
+Limits: output that a command hides (>/dev/null, tail) is not seen; a log printed in the same command as a commit counts."""
 import argparse, collections, glob, json, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import transcripts
 
-COMMIT = re.compile(r"\bgit\b[^\n;|&]*\scommit\b")
-BACKLOG = re.compile(r"(?:^|[;&|(\n])\s*backlog\s", re.M)
+ARG = r"""(?:'[^']*'|"(?:\\.|[^"\\])*"|[^\s'";&|])+"""
+START = (r"""(?:^|[;&|({!]|\b(?:do|then|else|if|while|until|time|env|exec|command|npx)\s|\s-l?c\s+['"]|run\.sh\s+""" + ARG + r"""\s)\s*"""
+         r"(?:\w+=(?:" + ARG + r")?\s+)*")  # where a shell command begins, also after VAR=x
+COMMIT = re.compile(START + r"git(?:\s+-[cC]\s+" + ARG + r"|\s+--?[\w-]+(?:=" + ARG + r")?)*\s+commit(?![\w-])", re.M)
+BACKLOG = re.compile(START + r"backlog\s", re.M)
+HEREDOC = re.compile(r"<<-?[ \t]*(['\"]?)(\w+)\1([^\n]*)\n.*?^[ \t]*\2\b", re.S | re.M)
+OPTION_TEXT = re.compile(r"""(\s(?!-l?c\b)--?[\w-]+[ =]?)\$?(?:'[^']*'|"(?:\\.|[^"\\])*")""")
 HOOK_KINDS = [
     ("no evidence line", r"pre-commit: task set to Done without verify evidence"),
     ("open boxes", r"\S+: Done with \d+ unchecked box"),
@@ -20,20 +25,28 @@ HOOK_KINDS = [
 ]
 HOOK_OTHER = r"pre-commit: (?:backlog check failed|refusing|an unattended run|a new script is staged|cannot|generated hook files|possible secrets)"
 CLI_BOXES = r"(?:error: )?Unchecked (?:acceptance criteria|definition of done)"
-CLI_ERROR = r"(?:error: (?:unknown (?:option|command)|missing required argument|too many arguments|option )|Invalid status|Cannot (?:combine|use) --|Task \S+ not found)"
+CLI_ERROR = (r"(?:No changes were applied|error: (?:unknown (?:option|command)|missing required argument|too many arguments|option )|Invalid (?:status|priority|index)\b"
+             r"|Cannot (?:combine|use) --|(?:Task|Document|Decision|Milestone|Draft|Acceptance criterion|Definition of Done item) \S+ not found|Dependencies not found)")  # Backlog.md 2.0.5
 KINDS = [k for k, _ in HOOK_KINDS] + ["other hook check", "backlog CLI error"]
 
 
 def hit(pattern, text): return re.search(r"^[ \t]*" + pattern, text, re.M | re.I) is not None
 
 
+def calls(command):
+    """(runs git commit, runs backlog); message texts and here-documents are not commands."""
+    shell = OPTION_TEXT.sub(r"\1''", HEREDOC.sub(r"\3", command))
+    return COMMIT.search(shell) is not None, BACKLOG.search(shell) is not None
+
+
 def kinds(command, text):
     """The kinds of rejection in one command's output."""
     found = set()
-    if COMMIT.search(command):
+    commit, cli = calls(command)
+    if commit:
         found = {k for k, p in HOOK_KINDS if hit(p, text)}
         if hit(HOOK_OTHER, text) and not found & {"open boxes", "no Plan check"}: found.add("other hook check")
-    if BACKLOG.search(command):
+    if cli:
         if hit(CLI_BOXES, text): found.add("open boxes")
         elif hit(CLI_ERROR, text): found.add("backlog CLI error")
     return found
@@ -57,7 +70,7 @@ def scan(files, since, until):
                     if not isinstance(b, dict): continue
                     if b.get("type") == "tool_use":
                         cmd = (b.get("input") or {}).get("command")
-                        if isinstance(cmd, str) and (COMMIT.search(cmd) or BACKLOG.search(cmd)): commands[b.get("id")] = cmd
+                        if isinstance(cmd, str) and any(calls(cmd)): commands[b.get("id")] = cmd
                     elif b.get("type") == "tool_result" and b.get("tool_use_id") in commands:
                         uid, ts = b["tool_use_id"], str(rec.get("timestamp", ""))[:19]
                         if uid in seen or ts < since or (until and ts >= until): continue
@@ -65,7 +78,7 @@ def scan(files, since, until):
                         cmd, c = commands[uid], b.get("content")
                         text = c if isinstance(c, str) else "\n".join(x.get("text") or "" for x in c or [] if isinstance(x, dict))
                         text = re.sub(r"^(?:<tool_use_error>)?Exit code \d+\n?", "", text)
-                        commits += bool(COMMIT.search(cmd)); clis += bool(BACKLOG.search(cmd))
+                        commit, cli = calls(cmd); commits += commit; clis += cli
                         count.update(kinds(cmd, text))
     return count, commits, clis
 

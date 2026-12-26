@@ -7,7 +7,8 @@
 # After each run, logs in <repo>/.agent-logs/ older than AGENT_LOG_KEEP_DAYS (default 30, 0 = keep all) are
 # deleted unless their file name appears under backlog/ or docs/ (cited evidence) or in AGENT_LOG_REFS (extra paths, ':'-separated).
 # Each run is added to runs.tsv in the log folder (label, result, wall and CPU seconds); scripts/run_stats.py prints a RUN TIME line when
-# a run was far slower than usual or the label's runs grew strongly (columns and thresholds: its header).
+# a run was far slower than usual or the label's runs grew strongly (columns and thresholds: its header). A run ended by TERM or HUP to this
+# wrapper counts as FAIL with exit code 143; KILL leaves no record.
 # Usage: scripts/run.sh <label> <command> [args...]
 # The wrapper exits with the ORIGINAL exit code of the command.
 # Python compilation uses the log directory by default, including for external sources.
@@ -23,9 +24,17 @@ export PYTHONPYCACHEPREFIX="${PYTHONPYCACHEPREFIX:-$(cd "$logdir" && pwd)/python
 [ -n "$root" ] && [ "$logdir" = "$root/.agent-logs" ] && [ ! -e "$logdir/.gitignore" ] && echo '*' >"$logdir/.gitignore"
 log="$logdir/$(date +%Y%m%d-%H%M%S)-${label//[^A-Za-z0-9_-]/_}-$$.log"  # PID keeps parallel runs with the same label apart
 start=$(date +%s)
+record() {  # $1 = result, $2 = exit code, $3 = wall, $4 = user, $5 = system seconds: one line in runs.tsv, then the RUN TIME hint
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$start" "${label//[^A-Za-z0-9_-]/_}" "$1" "$2" "$3" \
+    "$(LC_ALL=C awk -v u="$4" -v s="$5" 'BEGIN{printf "%.1f", u+s}')" "$(basename "$log")" >>"$logdir/runs.tsv"
+  local rs; rs="$(dirname "$0")/run_stats.py"
+  [ -f "$rs" ] && command -v python3 >/dev/null 2>&1 && { python3 "$rs" notice "$logdir/runs.tsv" "$(basename "$log")" 2>/dev/null || true; }
+}
+trap 'rm -f "$log.time"; record FAIL 143 "$(( $(date +%s) - start ))" 0 0' EXIT  # bash runs this at once when a signal ends the wrapper
 TIMEFORMAT='%R %U %S'
 { time "$@" >"$log" 2>&1; } 2>"$log.time"
 code=$?
+trap - EXIT
 read -r wall user sys < <(tail -n 1 "$log.time" | tr , .); rm -f "$log.time"  # some locales print a decimal comma
 dur=$(( $(date +%s) - start ))
 if [ "$code" -eq 0 ]; then status=PASS; else status=FAIL; fi
@@ -42,10 +51,7 @@ if [ "$code" -ne 0 ]; then
   echo "--- last 15 lines ---"
   tail -n 15 "$log"
 fi
-printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$start" "${label//[^A-Za-z0-9_-]/_}" "$status" "$code" "${wall:-$dur}" \
-  "$(LC_ALL=C awk -v u="${user:-0}" -v s="${sys:-0}" 'BEGIN{printf "%.1f", u+s}')" "$(basename "$log")" >>"$logdir/runs.tsv"
-rs="$(dirname "$0")/run_stats.py"
-[ -f "$rs" ] && command -v python3 >/dev/null 2>&1 && { python3 "$rs" notice "$logdir/runs.tsv" 2>/dev/null || true; }
+record "$status" "$code" "${wall:-$dur}" "${user:-0}" "${sys:-0}"
 # Context notice (R-BATCHING) for agents without a prompt hook and inside batches: silent unless the agent's session log is found and the context is large.
 cc="$(dirname "$0")/context-check.py"
 [ -f "$cc" ] && command -v python3 >/dev/null 2>&1 && { python3 "$cc" --auto --notice-only 2>/dev/null || true; }

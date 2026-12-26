@@ -2759,6 +2759,26 @@ class RejectStats(SandboxRepo):
         self.assertNotIn("secret-title", out)
         self.assertIn("backlog CLI: 1 (1 commit commands", self.stats("2026-11-30", "--until", "2026-12-23"))
 
+    def test_only_real_calls_count(self):
+        calls = runpy.run_path(str(SCRIPTS / "reject-stats.py"))["calls"]
+        for cmd in ("git commit -m x", "git add -A && git commit -qm x", "git -C '/a b' -c user.name=x commit", "cd x\ngit commit -F - <<'E'\nTASK-1: x\nbacklog text\nE",
+                    "GIT_X=1 git commit", 'bash -c "git commit -m x"', 'git commit -m "a\nbacklog b"', "if ! git commit -m x; then echo; fi"):
+            self.assertEqual(calls(cmd), (True, False), cmd)
+        for cmd in ("git log --grep commit; cat out.log", "git log -3 --format='%h commit %s'", "grep -rn 'git commit' logs; cat x.log", "git commit-tree x",
+                    "cat <<E\ngit commit\nE", "cat scripts/check-backlog.sh"):
+            self.assertEqual(calls(cmd), (False, False), cmd)
+        for cmd in ("backlog task edit 1", "for i in 1 2; do backlog task edit $i -s Done; done", "FOO=1 backlog task list", "if ! backlog task edit 1; then :; fi",
+                    "npx backlog task list", "cd x && backlog task edit 1 --append-notes 'git commit; git commit'"):
+            self.assertEqual(calls(cmd), (False, True), cmd)
+
+    def test_refusals_of_the_cli_are_known(self):  # texts of Backlog.md 2.0.5
+        kinds = runpy.run_path(str(SCRIPTS / "reject-stats.py"))["kinds"]
+        for text in ("Acceptance criterion #7 not found. Available indexes: #1.", "Definition of Done item #9 not found.", "Invalid index: x.", "Invalid priority: z.",
+                     "Dependencies not found in this project: 77.", "Task 99 not found.", "Something new.\nNo changes were applied.", "error: missing required argument 'title'"):
+            self.assertEqual(kinds("backlog task edit 1", text), {"backlog CLI error"}, text)
+        self.assertEqual(kinds("backlog task edit 1", "Unchecked acceptance criteria: 1.\nNo changes were applied."), {"open boxes"})
+        self.assertEqual(kinds("backlog task edit 1", "Updated task TASK-1"), set())
+
     def test_silent_without_transcripts(self):
         self.assertEqual(self.stats("2026-12-23"), "")
 
@@ -2786,8 +2806,8 @@ class RunTimes(Sandbox):
                 fh.write(f"{start + i}\t{label}\t{status}\t0\t{w}\t1.0\tx.log\n")
         return path
 
-    def notice(self):
-        r = run([sys.executable, str(SCRIPTS / "run_stats.py"), "notice", str(self.tmp / "runs.tsv")], self.tmp)
+    def notice(self, *log):
+        r = run([sys.executable, str(SCRIPTS / "run_stats.py"), "notice", str(self.tmp / "runs.tsv"), *log], self.tmp)
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout
 
@@ -2807,6 +2827,31 @@ class RunTimes(Sandbox):
         self.history(1300, status="FAIL")  # a hang usually ends as a failure
         self.assertIn("RUN TIME: t took 1300s, normal is 70s", self.notice())
         self.assertIn("\tNOTICE\tslow\t", (self.tmp / "runs.tsv").read_text())
+
+    def test_parallel_runs_are_judged_by_their_own_log(self):
+        self.history(*[70] * 10, label="a"); self.history(*[70] * 10, label="b")
+        with open(self.tmp / "runs.tsv", "a") as fh:
+            fh.write("1790000100\ta\tFAIL\t1\t1300\t1.0\ta.log\n1790000100\tb\tPASS\t0\t70\t1.0\tb.log\n")
+        self.assertIn("RUN TIME: a took 1300s", self.notice("a.log"))
+        self.assertEqual(self.notice("b.log"), "")
+        self.assertEqual(self.notice("missing.log"), "")
+
+    def test_killed_wrapper_is_recorded_at_once(self):
+        logs = self.tmp / "logs"
+        p = subprocess.Popen(["bash", str(SCRIPTS / "run.sh"), "hang", "sleep", "20"], cwd=self.tmp, env={**os.environ, "AGENT_LOG_DIR": str(logs)},
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        try:
+            for _ in range(100):
+                if list(logs.glob("*.log.time")): break
+                time.sleep(0.05)
+            time.sleep(0.2); p.terminate()
+            self.assertNotEqual(p.wait(timeout=10), 0)
+        finally:
+            try: os.killpg(p.pid, 9)  # the orphaned sleep
+            except ProcessLookupError: pass
+        f = (logs / "runs.tsv").read_text().splitlines()
+        self.assertEqual([x.split("\t")[1:4] for x in f], [["hang", "FAIL", "143"]])
+        self.assertEqual(list(logs.glob("*.log.time")), [])
 
     def test_too_little_history_stays_silent(self):
         self.history(10, 10, 10, 900)

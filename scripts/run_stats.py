@@ -2,7 +2,7 @@
 """TASK-645: durations of scripts/run.sh runs. run.sh appends one tab-separated line per run to runs.tsv in its log folder:
   start epoch, label, PASS|FAIL, exit code, wall seconds, CPU seconds, log file name
 and this script appends a line with NOTICE in the third column (then: slow|grown, wall seconds, median, log file name) for every notice it printed.
-Usage: run_stats.py notice FILE              hint line for the last run, or nothing (called by run.sh)
+Usage: run_stats.py notice FILE [LOG]        hint line for the run with that log file name (default: the last run), or nothing (called by run.sh)
        run_stats.py report FILE [EPOCH]      cost per label since EPOCH (called by retro-metrics.sh)
 Imported by retro-topics.py for its run_minutes and run_notices signals.
 Thresholds, replayed on about 2600 runs of three projects (2026-10 to 2026-12), about 1 % of the runs get a hint:
@@ -51,8 +51,9 @@ def grown(runs):
     return (old, new) if new >= GROWN_FACTOR * old and new - old >= GROWN_EXTRA else None
 
 
-def notice(path):
+def notice(path, log=None):
     runs, notices = load(path)
+    if log: runs = runs[:max((i + 1 for i, r in enumerate(runs) if r.log == log), default=0)]  # parallel runs: judge the caller's run, not a later line
     if not runs: return
     last = runs[-1]
     same = [r for r in runs if r.label == last.label]
@@ -89,6 +90,6 @@ def report(path, since=0, top=8):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[1] == "notice": notice(sys.argv[2])
+    if len(sys.argv) in (3, 4) and sys.argv[1] == "notice": notice(*sys.argv[2:])
     elif len(sys.argv) in (3, 4) and sys.argv[1] == "report": report(sys.argv[2], int(sys.argv[3]) if len(sys.argv) == 4 else 0)
-    else: sys.exit("usage: run_stats.py notice FILE | report FILE [EPOCH]")
+    else: sys.exit("usage: run_stats.py notice FILE [LOG] | report FILE [EPOCH]")

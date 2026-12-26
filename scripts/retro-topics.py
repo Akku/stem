@@ -16,7 +16,8 @@ import argparse, datetime as dt, json, os, pathlib, re, subprocess, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 import stem_status
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import run_stats
+try: import run_stats
+except ImportError: run_stats = None  # partial update: only the two run-time signals are missing
 ST = stem_status.load()   # TASK-484: status names (To Do / In Progress / Done by default)
 
 CATALOG, LOCAL, STATE = "docs/agent/retro-topics.json", "docs/agent/retro-topics.local.json", "docs/agent/retro-topics-state.json"
@@ -124,7 +125,8 @@ def runs_since(c, t, days):
     """run.sh runs and notices of the last `days` days, at most back to the day the topic last ran."""
     start = max(filter(None, [c.last_run(t["id"]), c.now - dt.timedelta(days=days)]))
     epoch = dt.datetime.combine(start, dt.time()).timestamp()
-    runs, notices = run_stats.load(c.root / ".agent-logs/runs.tsv")
+    if run_stats is None: return [], []
+    runs, notices = run_stats.load(pathlib.Path(os.environ.get("AGENT_LOG_DIR") or c.root / ".agent-logs") / "runs.tsv")
     return [r for r in runs if r.start >= epoch], [n for n in notices if n.start >= epoch]
 
 
