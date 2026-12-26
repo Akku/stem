@@ -22,7 +22,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Verify affected fixtures
+      - name: Verify fixtures (all after a push to the default branch, else affected)
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PUSH_BEFORE: ${{ github.event.before }}
@@ -46,7 +46,10 @@ jobs:
               exit 1
             fi
           fi
-          STEM_CHECK_ALL=0 STEM_CHECK_BASE="$base" python3 .github/stem-check.py
+          # TASK-643: task runs select tests by changed file; the push to main catches unexpected links.
+          all=0
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_NAME" == "$DEFAULT_BRANCH" ]]; then all=1; fi
+          STEM_CHECK_ALL="$all" STEM_CHECK_BASE="$base" python3 .github/stem-check.py
   shellcheck:
     runs-on: ubuntu-latest
     steps:

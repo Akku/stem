@@ -523,6 +523,7 @@ Practical points:
 - A browser or UI check done by hand a second time is the signal to propose a test framework (`R-DESIGN` "Propose missing tools"). Playwright pitfalls: run the main flows in a phone viewport too (the desktop viewport may open a two-pane layout); `getByText` matches substrings case-insensitively, so give indicators their own element or use `exact`; a shared e2e database makes names collide, use unique ones per test.
 - A bug-fix criterion is E2-proven only by a red-green test (red→green: fails before the fix, passes after it); name the test in the evidence line.
 - Run suites via `scripts/run.sh`; load only failing sections of a log.
+- At a task run only the tests affected by the task's own change (compare with the point where the task started); when a change is central or cannot be attributed, run more. The full suite runs before a release, and in CI after a push where the project has CI.
 - A probe firing in `probes.jsonl` proves only that the code ran in a real session, not that its result was right; test runs never count as firing (`docs/agent/PROBES.md`).
 <!-- RULE:R-VERIFY:END -->
 

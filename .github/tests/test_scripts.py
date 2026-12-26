@@ -1554,6 +1554,45 @@ class CheckSelect(unittest.TestCase):
         self.assertEqual(self.sel(".github/stem-check.py"), all_suites)
         self.assertEqual(self.sel("README.md", ".github/workflows/stem-check.yml"), all_suites)
 
+    def cls(self, *files, root=ROOT, fname="test_scripts.py", base="HEAD"):
+        sys.path.insert(0, str(ROOT / ".github"))
+        import check_select
+        return check_select.classes(root, fname, list(files), base)
+
+    def test_one_script_selects_only_its_classes_and_the_scanning_ones(self):  # TASK-643
+        picked = self.cls("scripts/retro-topics.py")
+        self.assertIn("RetroTopics", picked)
+        self.assertIn("StatusConfig", picked)  # reads every script
+        self.assertNotIn("SessionStart", picked)
+        self.assertNotIn("PreCommit", picked)
+        self.assertLess(len(picked), 10)
+
+    def test_central_unmatched_and_non_script_inputs_keep_the_whole_file(self):  # TASK-643
+        for path in ("scripts/hooklib.py", "scripts/lib/status.sh", "scripts/no-test-" + "names-this.py",
+                     "docs/agent/stem-config.json", ".github/stem-check.py"):
+            with self.subTest(path=path):
+                self.assertIsNone(self.cls(path))
+                self.assertIsNone(self.cls("scripts/retro-topics.py", path))
+
+    def test_changed_test_lines_select_their_classes(self):  # TASK-643
+        tmp = pathlib.Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        f = tmp / ".github/tests/test_scripts.py"; f.parent.mkdir(parents=True)
+        text = ('import unittest\n\ndef helper():\n    return 1\n\n'
+                'class Base(unittest.TestCase):\n    pass\n\n'
+                'class One(Base):\n    def test_a(self):\n        helper()\n\n'
+                'class Two(Base):\n    def test_b(self):\n        pass\n')
+        f.write_text(text)
+        run(["git", "init", "-q"], tmp); run(["git", "add", "-A"], tmp); run(["git", "commit", "-qm", "i"], tmp)
+        own = ".github/tests/test_scripts.py"
+        for old, new, want in (("        pass\n", "        assert True\n", {"Two"}),
+                               ("class Two(Base):\n", "class Two(Base):\n    def test_new(self):\n        pass\n", {"Two"}),
+                               ("    return 1\n", "    return 2\n", {"One"}),
+                               ("class Base(unittest.TestCase):\n    pass\n", "class Base(unittest.TestCase):\n    x = 1\n", {"One", "Two"}),
+                               ("import unittest\n", "import unittest, os\n", None)):
+            with self.subTest(new=new):
+                f.write_text(text.replace(old, new, 1))
+                self.assertEqual(self.cls(own, root=tmp), want)
+
 
 class ScopedDispatch(Sandbox):
     """Run the checker against a changed Git checkout with fixture launch markers."""

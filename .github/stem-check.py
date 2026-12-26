@@ -163,13 +163,16 @@ def changed_files(base):
 full = os.environ.get("STEM_CHECK_ALL") == "1"
 base = os.environ.get("STEM_CHECK_BASE", "origin/main")
 changed = [] if full else changed_files(base)
-selected = set()
+selected, narrowed = set(), {}
 if changed is not None:
     selected = set(check_select.ALL) if full else check_select.select(changed)
     if "- tron: on - " not in _idx:
         selected.discard("test_tron.py")
     mode = "full" if full else "scoped"
-    print(f"stem-check: {mode} run, fixture tests: " + (", ".join(sorted(selected)) or "none"))
+    # TASK-643: a scoped run narrows each file to the affected test classes where that is safe.
+    narrowed = {} if full else {t: check_select.classes(root, t, changed, base) for t in selected}
+    print(f"stem-check: {mode} run, fixture tests: " + (", ".join(
+        t + (f" (classes: {', '.join(sorted(narrowed[t]))})" if narrowed.get(t) else "") for t in sorted(selected)) or "none"))
 
 SHARDS = (("test_scripts.py", 6), ("test_retro_run.py", 1), ("test_tron.py", 6))
 jobs = {}
@@ -179,6 +182,9 @@ for fname, n in SHARDS:
     jobs[fname] = []
     for i in range(n):
         env = dict(check_select.strict_git_env(os.environ), STEM_TEST_SHARD=f"{i}/{n}")  # TASK-386
+        env.pop("STEM_TEST_CLASSES", None)
+        if narrowed.get(fname):
+            env["STEM_TEST_CLASSES"] = ",".join(sorted(narrowed[fname]))
         jobs[fname].append(subprocess.Popen(
             [sys.executable, str(root / ".github/tests" / fname)], env=env,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True))
