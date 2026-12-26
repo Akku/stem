@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fixture tests for STEM scripts (STEM maintenance only; run by stem-check.py or directly: python3 .github/tests/test_scripts.py).
 Each test builds its own sandbox repository or transcript folder in a temp dir, so nothing depends on the real project."""
-import json, os, pathlib, re, shutil, socket, subprocess, sys, tempfile, time, unittest
+import json, os, pathlib, re, runpy, shutil, socket, subprocess, sys, tempfile, time, unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 SCRIPTS = ROOT / "scripts"
@@ -2719,6 +2719,62 @@ class RunWrapper(Sandbox):
         env.update(TMPDIR=str(self.tmp), GIT_CEILING_DIRECTORIES=str(self.tmp.parent))
         r = run(["bash", str(SCRIPTS / "run.sh"), "chk", "true"], self.tmp, env)
         self.assertIn("evidence: run.sh chk PASS %s/agent-logs/" % self.tmp, r.stdout)
+
+
+class RejectStats(SandboxRepo):
+    """reject-stats.py counts refusals of the commit hooks and the backlog CLI in transcripts, numbers only."""
+    def transcript(self, *calls, name="s1.jsonl", ts="2026-12-24T10:00:00.000Z"):
+        base = self.tmp / "home/.claude/projects" / re.sub(r"[^A-Za-z0-9]", "-", str(self.repo.resolve()))
+        base.mkdir(parents=True, exist_ok=True)
+        with open(base / name, "a") as fh:
+            for i, (cmd, out) in enumerate(calls):
+                fh.write(json.dumps({"timestamp": ts, "message": {"content": [{"type": "tool_use", "id": f"{ts}{i}", "name": "Bash", "input": {"command": cmd}}]}}) + "\n")
+                fh.write(json.dumps({"timestamp": ts, "message": {"content": [{"type": "tool_result", "tool_use_id": f"{ts}{i}", "content": out}]}}) + "\n")
+
+    def stats(self, *args):
+        r = run([sys.executable, str(SCRIPTS / "reject-stats.py"), *args], self.repo.resolve(), {**self.env, "HOME": str(self.tmp / "home")})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+    CALLS = [
+        ("git commit -m x", "Exit code 1\npre-commit: task set to Done without verify evidence (no PASS line)\n  secret-title.md"),
+        ("git add . && git commit -m x", "pre-commit: backlog check failed:\n  TASK-1: Done with 2 unchecked box(es)\n  TASK-1: size-M/L/XL task Done without a 'Plan check:' line"),
+        ("git commit -m bad", "commit-msg: first line must start with 'TASK-<n>: <summary>', got: secret-title"),
+        ("git commit -m x", "pre-commit: possible secrets, refusing to commit:"),
+        ("git commit -m x", "[main abc] TASK-1: fine\npre-commit: notice: 1 task(s) labeled 'waiting'"),
+        ("backlog task edit 1 -s Done", "Unchecked acceptance criteria: 2. Check them"),
+        ("backlog task create x --foo", "error: unknown option '--foo'"),
+        ("cat scripts/githooks/pre-commit", "pre-commit: possible secrets, refusing to commit:"),
+        ("git log && git commit -m x", '  echo "pre-commit: possible secrets, refusing to commit:" >&2'),
+    ]
+
+    def test_counts_per_kind_and_task_without_text(self):
+        self.transcript(*self.CALLS)
+        self.transcript(*self.CALLS, name="copy.jsonl")  # a resumed session repeats the same calls
+        self.transcript(("git commit -m bad", "commit-msg: first line must start"), ts="2026-12-01T10:00:00.000Z")
+        out = self.stats("2026-12-23", "--tasks", "2")
+        self.assertIn("backlog CLI: 7, 3.5 per accepted task (6 commit commands, 2 backlog commands)", out)
+        for line in ("no evidence line: 1, 0.50", "open boxes: 2, 1.00", "commit first line: 1,", "no Plan check: 1,", "other hook check: 1,", "backlog CLI error: 1,"):
+            self.assertIn("  " + line, out)
+        self.assertNotIn("secret-title", out)
+        self.assertIn("backlog CLI: 1 (1 commit commands", self.stats("2026-11-30", "--until", "2026-12-23"))
+
+    def test_silent_without_transcripts(self):
+        self.assertEqual(self.stats("2026-12-23"), "")
+
+    def test_retro_metrics_prints_the_numbers(self):
+        self.task(1); self.commit("TASK-1 done")
+        self.transcript(*self.CALLS)
+        out = run(["bash", "scripts/retro-metrics.sh", "2000-01-01"], self.repo.resolve(), {**self.env, "HOME": str(self.tmp / "home")}).stdout
+        self.assertIn("work turned back by commit hooks and backlog CLI: 7", out)
+
+    def test_every_refusal_of_the_hooks_is_known(self):  # a reworded or new hook message must be added to reject-stats.py
+        kinds = runpy.run_path(str(SCRIPTS / "reject-stats.py"))["kinds"]
+        refusals = []
+        for hook in ("pre-commit", "commit-msg"):
+            refusals += re.findall(r'echo "(%s: [^"]*)' % hook, (SCRIPTS / "githooks" / hook).read_text())
+        self.assertGreater(len(refusals), 8)
+        self.assertEqual([m for m in refusals if not kinds("git commit", m)], [])
 
 
 class RunTimes(Sandbox):
