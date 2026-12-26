@@ -5,18 +5,19 @@ Usage: reject-stats.py SINCE [--until T] [--tasks N] [--all-projects]   (called 
   --all-projects   every project on this machine instead of this one (rate per commit command only)
 Counts a message only at the start of an output line and only in results of commands that run "git commit" (hooks) or "backlog" (CLI),
 so reading the hook source or test output does not count. One count per kind and command; copies of a session count once.
-Limits: output that a command hides (>/dev/null, tail) is not seen; a log printed in the same command as a commit counts."""
+Limits: output that a command hides (>/dev/null, tail) is not seen; a log printed in the same command as a commit counts;
+quoted text that is no option value (rg '(git commit)') can count as a call, "timeout 20 backlog ..." and "xargs backlog ..." do not."""
 import argparse, collections, glob, json, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import transcripts
 
 ARG = r"""(?:'[^']*'|"(?:\\.|[^"\\])*"|[^\s'";&|])+"""
-START = (r"""(?:^|[;&|({!]|\b(?:do|then|else|if|while|until|time|env|exec|command|npx)\s|\s-l?c\s+['"]|run\.sh\s+""" + ARG + r"""\s)\s*"""
+START = (r"""(?:^|[;&|({!]|\b(?:do|then|else|if|while|until|time|env|exec|command|npx)\s|\s-l?c\s+['"]|run\.sh\s+""" + ARG + r"""\s)[ \t]*"""
          r"(?:\w+=(?:" + ARG + r")?\s+)*")  # where a shell command begins, also after VAR=x
-COMMIT = re.compile(START + r"git(?:\s+-[cC]\s+" + ARG + r"|\s+--?[\w-]+(?:=" + ARG + r")?)*\s+commit(?![\w-])", re.M)
+COMMIT = re.compile(START + r"git(?:\s+-[cC]\s+" + ARG + r"|\s+(?!-[cC]\s)-[\w-]+(?:=" + ARG + r")?)*\s+commit(?![\w-])", re.M)
 BACKLOG = re.compile(START + r"backlog\s", re.M)
 HEREDOC = re.compile(r"<<-?[ \t]*(['\"]?)(\w+)\1([^\n]*)\n.*?^[ \t]*\2\b", re.S | re.M)
-OPTION_TEXT = re.compile(r"""(\s(?!-l?c\b)--?[\w-]+[ =]?)\$?(?:'[^']*'|"(?:\\.|[^"\\])*")""")
+OPTION_TEXT = re.compile(r"""(\s(?!-l?c\b)--?[\w-]+[ =]?)(?:\$'(?:\\.|[^'\\])*'|\$?'[^']*'|\$?"(?:\\.|[^"\\])*")""")
 HOOK_KINDS = [
     ("no evidence line", r"pre-commit: task set to Done without verify evidence"),
     ("open boxes", r"\S+: Done with \d+ unchecked box"),

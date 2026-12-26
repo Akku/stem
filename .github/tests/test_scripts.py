@@ -2768,8 +2768,14 @@ class RejectStats(SandboxRepo):
                     "cat <<E\ngit commit\nE", "cat scripts/check-backlog.sh"):
             self.assertEqual(calls(cmd), (False, False), cmd)
         for cmd in ("backlog task edit 1", "for i in 1 2; do backlog task edit $i -s Done; done", "FOO=1 backlog task list", "if ! backlog task edit 1; then :; fi",
-                    "npx backlog task list", "cd x && backlog task edit 1 --append-notes 'git commit; git commit'"):
+                    "npx backlog task list", r"backlog task edit 1 --append-notes $'it\'s done; git commit abc'", "cd x && backlog task edit 1 --append-notes 'git commit; git commit'"):
             self.assertEqual(calls(cmd), (False, True), cmd)
+
+    def test_long_commands_stay_fast(self):
+        calls = runpy.run_path(str(SCRIPTS / "reject-stats.py"))["calls"]
+        start = time.process_time()
+        for cmd in ("git " + "--a=b " * 40 + "x", "git " + "-c " * 60 + "x", "\n" * 20000 + "x"): calls(cmd)
+        self.assertLess(time.process_time() - start, 2)
 
     def test_refusals_of_the_cli_are_known(self):  # texts of Backlog.md 2.0.5
         kinds = runpy.run_path(str(SCRIPTS / "reject-stats.py"))["kinds"]

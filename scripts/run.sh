@@ -7,8 +7,8 @@
 # After each run, logs in <repo>/.agent-logs/ older than AGENT_LOG_KEEP_DAYS (default 30, 0 = keep all) are
 # deleted unless their file name appears under backlog/ or docs/ (cited evidence) or in AGENT_LOG_REFS (extra paths, ':'-separated).
 # Each run is added to runs.tsv in the log folder (label, result, wall and CPU seconds); scripts/run_stats.py prints a RUN TIME line when
-# a run was far slower than usual or the label's runs grew strongly (columns and thresholds: its header). A run ended by TERM or HUP to this
-# wrapper counts as FAIL with exit code 143; KILL leaves no record.
+# a run was far slower than usual or the label's runs grew strongly (columns and thresholds: its header). A run ended by a signal to this
+# wrapper counts as FAIL and always gets exit code 143 there; KILL leaves no record.
 # Usage: scripts/run.sh <label> <command> [args...]
 # The wrapper exits with the ORIGINAL exit code of the command.
 # Python compilation uses the log directory by default, including for external sources.
