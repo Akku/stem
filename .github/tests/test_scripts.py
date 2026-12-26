@@ -1256,7 +1256,7 @@ class RetroMetrics(SandboxRepo):
         self.assertIn("one per fix commit): 0", out)
         (self.repo / "src.txt").write_text("c"); self.commit("TASK-2: fix broken feature")
         out = run(["bash", "scripts/retro-metrics.sh", "2000-01-01"], self.repo, self.env).stdout
-        self.assertIn("TASK-513): 1 (1 tasks affected: TASK-1 <- TASK-2)", out)
+        self.assertIn("per fix commit): 1 (1 tasks affected: TASK-1 <- TASK-2)", out)
 
     def test_no_intent_line_notice(self):  # TASK-557: the Intent line is optional, nothing nags about it
         self.task(1, status="To Do", extra="<!-- SECTION:DESCRIPTION:BEGIN -->\nJust the what\n<!-- SECTION:DESCRIPTION:END -->")
