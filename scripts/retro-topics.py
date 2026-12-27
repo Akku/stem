@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Proposes extra retro topics (TASK-91 harness design). Called at the start of a retro (skill `retro`).
 Usage: scripts/retro-topics.py [--retro LABEL] [--dry-run] [--fill N] [--max N] [--root DIR] [--now YYYY-MM-DD]
+       scripts/retro-topics.py --set NAME=VALUE        store a project fact (names: FACTS in code_facts.py; empty VALUE deletes it)
+       scripts/retro-topics.py --decline ID --reason TEXT   mute the signals of a `signal_only` topic that fire now, until the project has grown
 Catalog: docs/agent/retro-topics.json (STEM-owned) + docs/agent/retro-topics.local.json (project-owned; same id replaces,
 "disabled": true removes). State: docs/agent/retro-topics-state.json (commit it with the retro notes).
 Selection, at most --max topics (default 2) in this rank order: (1) due triggers, (2) topics whose signal fired, both strongest
@@ -9,7 +11,10 @@ topics, longest ago first.
 Kind `rotating` (open questions, TASK-439): never part of the ranking above; after it, exactly one rotating topic is added on top
 (never counted against --fill or --max), the one given longest ago (never given first, then catalog order).
 Optional `min_retro: N` on any topic: not offered before the N-th retro (retro number = recorded retros + 1).
-Topics cut by the cap are named but not recorded, so they can return in the next retro.
+Topics cut by the cap are named and noted as `held` in the state; the next retro ranks them first, longest held first, so no strong
+signal can push another topic out for good.
+Topics with `signal_only: true` come only through their signal, never through rotation. A declined one stays muted until the own code files
+reach max(DECLINE_GROWTH times, DECLINE_FILES more than) the count at the refusal.
 A topic given in the previous retro is skipped for signals (`cooldown_retros`, default 3: a persistent signal returns at most every 4th retro). Re-running with the same --retro label repeats
 the earlier answer (resumable). --dry-run records nothing. Exit 2: unusable catalog or state."""
 import argparse, datetime as dt, json, os, pathlib, re, subprocess, sys
@@ -18,10 +23,13 @@ import stem_status
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 try: import run_stats
 except ImportError: run_stats = None  # partial update: only the two run-time signals are missing
+try: import code_facts
+except ImportError: code_facts = None  # partial update: the code and documentation signals stay silent
 ST = stem_status.load()   # TASK-484: status names (To Do / In Progress / Done by default)
 
 CATALOG, LOCAL, STATE = "docs/agent/retro-topics.json", "docs/agent/retro-topics.local.json", "docs/agent/retro-topics-state.json"
 KINDS = {"once", "repeatable", "rotating"}
+DECLINE_GROWTH, DECLINE_FILES = 1.5, 25
 
 
 def die(msg):
@@ -102,6 +110,31 @@ class Ctx:
     def __init__(self, root, state, now):
         self.root, self.state, self.now = root, state, now
         self.tasks = tasks(root)
+        self._code = None
+
+    @property
+    def code(self):
+        """Own code, linters, module map and README age; None without code_facts.py."""
+        if self._code is None and code_facts:
+            self._code = code_facts.Facts(self.root, self.state["facts"])
+        return self._code
+
+    def held_streak(self, tid):
+        """How many retros in a row the cap has held the topic back."""
+        n = 0
+        for run in reversed(self.state["runs"]):
+            if tid not in run.get("held", []):
+                break
+            n += 1
+        return n
+
+    def muted(self, tid):
+        """(signal types the user declined, own code files at which they return)."""
+        d = self.state["declined"].get(tid)
+        if not d or not self.code:
+            return set(), 0
+        back = max(round(d["code_files"] * DECLINE_GROWTH), d["code_files"] + DECLINE_FILES)
+        return (set(d["signals"]), back) if len(self.code.code) < back else (set(), 0)
 
     def last_run(self, tid):
         for run in reversed(self.state["runs"]):
@@ -239,18 +272,49 @@ def sig_done_since_commit(c, t, p):
     return n, p["min"], f"{n} Done tasks since commit {p['commit']} (fixed trigger at {p['min']})"
 
 
+def sig_unlinted_code(c, t, p):
+    """Own code files in languages without a linter."""
+    n = c.code.unlinted() if c.code else {}
+    langs = ", ".join(f"{k} {v}" for k, v in sorted(n.items(), key=lambda x: -x[1]))
+    return sum(n.values()), p["min"], f"{sum(n.values())} own code files without a linter ({langs or 'none'}; threshold {p['min']})"
+
+
+def sig_no_module_map(c, t, p):
+    n = len(c.code.code) if c.code and not c.code.map else 0
+    return n, p["min_files"], f"{n} own code files and no module map found (threshold {p['min_files']})"
+
+
+def sig_map_drift(c, t, p):
+    n = c.code.map_drift() if c.code else 0
+    return n, p["min"], f"{n} own code files added, removed or renamed since {c.code.map if c.code else 'the module map'} last changed (threshold {p['min']})"
+
+
+def sig_readme_age(c, t, p):
+    """Only for projects whose stored fact says that they have external readers."""
+    if not c.code or c.state["facts"].get("external_readers") != "yes":
+        return 0, 1, "no external readers recorded"
+    age = c.code.readme_age(c.now)
+    if age is None:
+        return 1, 1, "the project has external readers but no committed README"
+    ratio = min(age[0] / p["min_days"], age[1] / p["min_commits"])
+    return ratio, 1, f"external readers, README unchanged for {age[0]} days and {age[1]} content commits (threshold {p['min_days']} days and {p['min_commits']} commits)"
+
+
 SIGNALS = {k[4:]: v for k, v in globals().items() if k.startswith("sig_")}
 
 
-def evaluate(c, t):
-    """Returns (kind, fired, ratio, reason) for the trigger or signal of topic t, or None when it has neither.
-    A list of signals fires when any one does (strongest wins)."""
+def evaluate(c, t, fired_types=None):
+    """Returns (kind, fired, ratio, reason) for the trigger or signal of topic t, or None when it has neither (or all are declined).
+    A list of signals fires when any one does (strongest wins). fired_types: a list that collects the types that fire."""
+    muted = c.muted(t["id"])[0]
     for key in ("trigger", "signal"):
         specs = t.get(key)
         if specs is None:
             continue
         results = []
         for spec in specs if isinstance(specs, list) else [specs]:
+            if spec.get("type") in muted:
+                continue
             fn = SIGNALS.get(spec.get("type"))
             if fn is None:
                 die(f"topic {t['id']}: unknown {key} type {spec.get('type')!r}")
@@ -260,6 +324,10 @@ def evaluate(c, t):
                 die(f"topic {t['id']}: {key} misses parameter {e}")
             value, limit, reason = res[:3]
             results.append((res[3] if len(res) > 3 else value >= limit, value / limit if limit else 1.0, reason))
+            if results[-1][0] and fired_types is not None:
+                fired_types.append(spec["type"])
+        if not results:
+            continue
         fired, ratio, reason = max(results, key=lambda r: (r[0], r[1]))
         return key, fired, ratio, reason
     return None
@@ -281,11 +349,14 @@ def select(c, topics, fill, cap):
             due.append((ev[2], t, "due", ev[3]))
         elif ev and ev[1] and ev[0] == "signal" and not cooldown_hit(t) and (t["kind"] == "repeatable" or last is None):
             signal.append((ev[2], t, "signal", ev[3]))
+        elif t.get("signal_only"):
+            continue
         elif t["kind"] == "once" and last is None and not (ev and ev[0] == "trigger"):
             once.append((0, t, "once", "not given yet" + (f"; {ev[3]}" if ev else "")))
         elif t["kind"] == "repeatable" and not cooldown_hit(t) and not (ev and ev[0] == "trigger"):
             rep.append((last or dt.date.min, t, "rotation", "rotation: " + ("never given" if last is None else f"last given {last}")))
     ranked = sorted(due, key=lambda x: -x[0]) + sorted(signal, key=lambda x: -x[0])
+    ranked.sort(key=lambda x: -c.held_streak(x[1]["id"]))  # stable: due before signal, strongest first, among topics held equally long
     picked, held = ranked[:cap], [t["id"] for _, t, _, _ in ranked[cap:]]
     for pool in (once, [] if once else sorted(rep, key=lambda x: x[0])):  # repeatable topics return only after every once topic was given
         picked += pool[:max(min(fill, cap) - len(picked), 0)]
@@ -308,10 +379,58 @@ def sizes_for(c, topics):
     return out
 
 
+def save(path, state):
+    path.write_text(json.dumps(state, indent=1, ensure_ascii=False) + "\n")
+
+
+def set_fact(root, state, arg):
+    """--set NAME=VALUE; returns the message."""
+    name, eq, value = arg.partition("=")
+    value = value.strip()
+    if not code_facts or not eq or name not in code_facts.FACTS:
+        die("--set needs NAME=VALUE with NAME one of: " + ", ".join(code_facts.FACTS if code_facts else ["(scripts/code_facts.py is missing)"]))
+    if value and name == "external_readers" and value not in ("yes", "no"):
+        die("external_readers must be yes or no")
+    if value and name == "module_map" and not (root / value).is_file():
+        die(f"module_map: no such file: {value}")
+    known = set(code_facts.LANG.values()) | {"all"}
+    if name == "linter" and set(code_facts.words(value)) - known:
+        die(f"linter: unknown language, use: {', '.join(sorted(known))}")
+    if not value:
+        state["facts"].pop(name, None)
+        return f"fact {name} deleted"
+    state["facts"][name] = value
+    return f"fact stored: {name}={value}"
+
+
+def decline(c, topics, tid, reason):
+    """--decline ID --reason TEXT; returns the message."""
+    t = next((t for t in topics if t["id"] == tid), None)
+    if not t or not t.get("signal_only"):
+        die("--decline needs one of: " + ", ".join(x["id"] for x in topics if x.get("signal_only")))
+    if not (reason or "").strip():
+        die("--decline needs --reason TEXT")
+    if not c.code:
+        die("--decline needs scripts/code_facts.py")
+    earlier, types = c.muted(tid)[0], []
+    evaluate(c, t, types)
+    if not types:
+        die(f"{tid}: no signal fires now, nothing to decline")
+    c.state["declined"][tid] = {"date": c.now.isoformat(), "reason": reason.strip(), "signals": sorted(earlier | set(types)), "code_files": len(c.code.code)}
+    return f"declined: {tid} ({', '.join(types)}) until the project has {c.muted(tid)[1]} own code files (now {len(c.code.code)})"
+
+
+def open_facts(c, topics):
+    """The one question asked until its answer is stored."""
+    specs = [s for t in topics for s in (t["signal"] if isinstance(t.get("signal"), list) else [t.get("signal") or {}])]
+    return ["external_readers"] if code_facts and "external_readers" not in c.state["facts"] and any(s.get("type") == "readme_age" for s in specs) else []
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--retro"), ap.add_argument("--dry-run", action="store_true"), ap.add_argument("--fill", type=int, default=2), ap.add_argument("--max", type=int, default=2)
     ap.add_argument("--root", default=str(pathlib.Path(__file__).resolve().parent.parent)), ap.add_argument("--now")
+    ap.add_argument("--set", metavar="NAME=VALUE"), ap.add_argument("--decline", metavar="ID"), ap.add_argument("--reason")
     a = ap.parse_args()
     root = pathlib.Path(a.root)
     now = day(a.now) if a.now else dt.date.today()
@@ -322,10 +441,16 @@ def main():
     state = load_json(state_path, "state", {"runs": [], "sizes": {}})
     if not isinstance(state.get("runs"), list) or not isinstance(state.get("sizes", {}), dict):
         die(f"state has an unexpected shape: {state_path}")
-    state.setdefault("sizes", {})
+    for key in ("sizes", "facts", "declined"):
+        if not isinstance(state.setdefault(key, {}), dict):
+            die(f"state has an unexpected shape: {state_path}")
     topics = load_catalog(root)
     by_id = {t["id"]: t for t in topics}
     c = Ctx(root, state, now)
+    if a.set or a.decline:
+        for msg in ([set_fact(root, state, a.set)] if a.set else []) + ([decline(c, topics, a.decline, a.reason)] if a.decline else []):
+            print(msg)
+        return None if a.dry_run else save(state_path, state)
     earlier, held = next((r for r in state["runs"] if r["retro"] == label), None), []
     if earlier:
         chosen = [(by_id[i], "given-before", earlier["reasons"].get(i, "")) for i in earlier["topics"] if i in by_id]
@@ -334,16 +459,21 @@ def main():
         chosen, held = select(c, topics, a.fill, max(a.max, 0))
         note = f"retro {label}: {len(chosen)} topic(s)" + (" (dry run, nothing recorded)" if a.dry_run else "")
         if not a.dry_run:
-            state["runs"].append({"retro": label, "date": now.isoformat(), "topics": [t["id"] for t, _, _ in chosen], "reasons": {t["id"]: r for t, _, r in chosen}})
+            state["runs"].append({"retro": label, "date": now.isoformat(), "topics": [t["id"] for t, _, _ in chosen], "reasons": {t["id"]: r for t, _, r in chosen}, **({"held": held} if held else {})})
             state["sizes"].update(sizes_for(c, [t for t, _, _ in chosen]))
-            state_path.write_text(json.dumps(state, indent=1, ensure_ascii=False) + "\n")
+            save(state_path, state)
     print(f"## retro topics\n{note}")
     for t, why, reason in chosen:
         print(f"\nTOPIC {t['id']} [{why}] {t['title']}\n  reason: {reason}\n  ask: {t['ask']}")
     if held:
-        print(f"\nheld back by the cap of {a.max} (not recorded, may return next retro): {', '.join(held)}")
+        print(f"\nheld back by the cap of {a.max} (ranked first next retro): {', '.join(held)}")
     if not chosen:
         print("no topic is due or has a signal; nothing to add")
+    for name in open_facts(c, topics):
+        print(f"\nASK ONCE {name}: {code_facts.FACTS[name]}\n  store the user's answer: python3 scripts/retro-topics.py --set {name}=yes|no")
+    for tid in state["declined"]:
+        if tid in by_id and c.muted(tid)[1]:
+            print(f"\ndeclined on {state['declined'][tid]['date']}, returns at {c.muted(tid)[1]} own code files (now {len(c.code.code)}): {tid} ({state['declined'][tid]['reason']})")
 
 
 if __name__ == "__main__":
