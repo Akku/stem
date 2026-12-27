@@ -2803,6 +2803,218 @@ class RejectStats(SandboxRepo):
         self.assertEqual([m for m in refusals if not kinds("git commit", m)], [])
 
 
+class ReviewLite(Sandbox):  # small-model review; a fake claude on PATH, no network
+    TASK = ("---\nid: TASK-7\nstatus: In Progress\n---\n\n<!-- SECTION:DESCRIPTION:BEGIN -->\nIntent: synthetic intent\n<!-- SECTION:DESCRIPTION:END -->\n"
+            "<!-- AC:BEGIN -->\n- [ ] #1 synthetic AC\n<!-- AC:END -->\n<!-- SECTION:NOTES:BEGIN -->\nprivate-note\n<!-- SECTION:NOTES:END -->\n")
+    FINDING = {"file": "src/a.py", "line": 3, "claim": "off by one", "scenario": "n=0 -> -1", "severity": "high"}
+
+    def setUp(self):
+        super().setUp()
+        self.repo, self.bin = self.tmp / "repo", self.tmp / "bin"
+        self.bin.mkdir()
+        self.put("backlog/tasks/task-7 - T.md", self.TASK)
+        self.put("docs/agent/INVARIANTS.md", "- synthetic invariant\n")
+        self.put("docs/agent/OPERATING_MODEL.md", "Typical review triggers include:\n\n- synthetic trigger\n\nrest\n")
+        run(["git", "init", "-q", "-b", "main"], self.repo)
+        self.commit("Initial commit")
+        for tool in ("git", "python3"): (self.bin / tool).symlink_to(shutil.which(tool))
+        fake = self.bin / "claude"
+        fake.write_text(f"""#!{sys.executable}
+import json, os, pathlib, sys
+here = pathlib.Path({str(self.tmp)!r})
+files = sorted(str(p.relative_to(".")) for p in pathlib.Path(".").rglob("*") if p.is_file())
+(here / "call.json").write_text(json.dumps({{"argv": sys.argv[1:], "stdin": sys.stdin.read(), "files": files, "cwd": os.getcwd()}}))
+sys.stdout.write((here / "answer").read_text()); sys.stderr.write((here / "stderr").read_text())
+sys.exit(int((here / "code").read_text()))
+""")
+        fake.chmod(0o755)
+        self.answer([self.FINDING])
+
+    def put(self, rel, text):
+        p = self.repo / rel; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text)
+
+    def lines(self, n, tag): return "".join(f"{tag}{i} = {i}\n" for i in range(n))
+
+    def commit(self, subject):
+        run(["git", "add", "-A"], self.repo); r = run(["git", "commit", "-q", "-m", subject], self.repo); self.assertEqual(r.returncode, 0, r.stderr)
+
+    def config(self, **own): self.put("docs/agent/stem-config.json", json.dumps({"review_lite": own}))
+
+    def answer(self, findings=None, code=0, raw=None, stderr="", **fields):
+        out = {"type": "result", "is_error": bool(code), "total_cost_usd": 0.0123, "modelUsage": {"claude-haiku-9": {"outputTokens": 5}}}
+        if findings is not None: out["result"] = "```json\n" + json.dumps({"findings": findings}) + "\n```"
+        out.update(fields)
+        (self.tmp / "answer").write_text(json.dumps({k: v for k, v in out.items() if v is not None}) if raw is None else raw)
+        (self.tmp / "stderr").write_text(stderr); (self.tmp / "code").write_text(str(code))
+
+    def tool(self, *args, env=None):
+        return run([sys.executable, str(SCRIPTS / "review-lite.py"), *args], self.repo, {"PATH": str(self.bin), "STEM_TRON": "", **(env or {})})
+
+    def review(self, **kw):
+        r = self.tool("run", "TASK-7", **kw); self.assertEqual((r.returncode, r.stderr), (0, ""), r.stdout); return r.stdout
+
+    def log(self): return [json.loads(x) for x in (self.repo / "docs/agent/review-lite.jsonl").read_text().splitlines()]
+
+    def call(self): return json.loads((self.tmp / "call.json").read_text())
+
+    def staged_code(self, n=20):
+        self.put("src/a.py", self.lines(n, "a")); run(["git", "add", "-A"], self.repo)
+
+    def test_default_filter_sends_code_only_and_the_model_sees_no_other_file(self):
+        hidden = {"backlog/tool.py": "bl", "inputs/real.py": "inp", "src/data/rows.py": "dat", "secrets/x.py": "sec", "src/credentials.py": "cred", ".env.py": "env",
+                  "docs/example.py": "doc", "test/fixtures/f.js": "fix", "scripts/run_stats.py": "stemowned", "notes.md": "md", "table.csv": "csv", "dump.sql": "sql",
+                  "config.json": "json", "node_modules/x/i.js": "dep", "INPUTS2/Secrets/b.py": "upper", "Secret.PY": "usec"}
+        for rel, tag in hidden.items(): self.put(rel, self.lines(30, tag))
+        self.put("src/a.py", self.lines(12, "a")); self.put("scripts/local/t.py", self.lines(3, "loc"))
+        self.commit("TASK-6, TASK-7: change")
+        self.put("src/other.py", self.lines(30, "foreign")); self.commit("TASK-70: same leading digits")
+        out = self.review(); call = self.call()
+        self.assertEqual(self.log()[0]["code_lines"], 15)
+        for text in ("a0 = 0", "loc0 = 0", "synthetic intent", "synthetic AC", "synthetic trigger", "synthetic invariant"): self.assertIn(text, call["stdin"])
+        for tag in [*hidden.values(), "foreign", "private-note"]: self.assertNotIn(tag + ("0" if tag != "private-note" else ""), call["stdin"])
+        self.assertEqual(call["files"], ["scripts/local/t.py", "src/a.py", "src/other.py"])
+        self.assertNotIn(str(self.repo), call["cwd"]); self.assertFalse(os.path.exists(call["cwd"]), "temporary folder is removed")
+        self.assertIn("left out by the path filter", out)
+
+    def test_staged_change_counts_and_unstaged_does_not(self):
+        self.staged_code(); self.put("src/b.py", self.lines(30, "unstaged"))
+        self.review(); call = self.call()
+        self.assertIn("a0 = 0", call["stdin"]); self.assertNotIn("unstaged", call["stdin"]); self.assertEqual(call["files"], ["src/a.py"])
+
+    def test_link_and_pattern_name_reach_no_left_out_file(self):
+        self.put("inputs/real.py", self.lines(30, "inp")); (self.repo / "src").mkdir(); (self.repo / "src/link.py").symlink_to("../inputs/real.py")
+        self.put("i*/real.py", self.lines(20, "star")); self.commit("TASK-7: odd names")
+        self.review(); call = self.call()
+        self.assertIn("star0", call["stdin"]); self.assertNotIn("inp0", call["stdin"]); self.assertEqual(call["files"], ["i*/real.py"])
+
+    def test_project_paths(self):
+        self.config(code_paths=["app/", "src/data/"], deny_paths=["app/export*", "app/client", "//app/./kunde//", "app/[id]/*", "**/deep", "brain", "/top"], extensions=[".html"], min_lines=1)
+        for rel in ("app/m.py", "app/p.html", "app/exports-old/e.py", "app/client/c.py", "app/KUNDE/k.py", "app/[id]/r.py", "app/x/deep/y.py", "app/x/brain/b.py", "app/top/t.py", "app/inputs/i.py", "app/.env.py", "src/data/d.py", "src/z.py", "application/n.py"):
+            self.put(rel, self.lines(2, re.sub(r"\W", "_", rel)))
+        self.commit("TASK-7: x"); self.review()
+        self.assertEqual(self.call()["files"], ["app/m.py", "app/p.html", "app/top/t.py", "src/data/d.py"])
+
+    def test_pattern_entry_allows_the_data_folder_it_names(self):
+        self.config(code_paths=["src/config/*.py"], min_lines=1); self.put("src/config/a.py", "x = 1\n"); self.put("src/config/sub/b.py", "x = 1\n")
+        self.commit("TASK-7: x"); self.review(); self.assertEqual(self.call()["files"], ["src/config/a.py"])
+
+    def test_renamed_and_huge_files(self):
+        self.put("inputs/real.py", self.lines(20, "a")); self.commit("Initial commit"); run(["git", "mv", "inputs/real.py", "moved.py"], self.repo)
+        self.put("zbig.py", "#" * 500000); run(["git", "add", "zbig.py"], self.repo)
+        self.review(); call = self.call(); self.assertIn("+a0 = 0", call["stdin"]); self.assertNotIn("inputs/", call["stdin"].split("## Diff")[1]); self.assertEqual(call["files"], ["moved.py"])
+
+    def test_skip_text_names_the_real_reason(self):
+        self.put("n.md", "x\n"); (self.repo / "u.cs").write_bytes("class A {}\n".encode("utf-16")); run(["git", "add", "-A"], self.repo)
+        out = self.review(); self.assertNotIn("stage the change first", out); self.assertIn("not readable as text, not reviewed: 1 code file(s), e.g. u.cs", out)
+        self.config(min_lines=0); self.assertIn("SKIPPED", self.review())
+
+    def test_open_conflict_is_no_clean_result(self):
+        self.put("src/a.py", "x = 0\n"); self.commit("Initial commit"); run(["git", "checkout", "-qb", "b"], self.repo); self.put("src/a.py", "x = 1\n"); self.commit("TASK-7: b")
+        run(["git", "checkout", "-q", "main"], self.repo); self.put("src/a.py", "x = 2\n"); self.commit("TASK-7: c"); run(["git", "merge", "b"], self.repo)
+        self.put("src/n.py", self.lines(20, "n")); run(["git", "add", "src/n.py"], self.repo)
+        self.assertIn("SKIPPED, a merge conflict is open", self.review()); self.assertFalse((self.tmp / "call.json").exists())
+
+    def test_odd_characters_and_unwritable_log_lose_no_result(self):
+        self.staged_code()
+        self.answer(raw='{"result": "sorry \\ud83d no list", "total_cost_usd": 0.02}'); self.review()
+        self.assertEqual((self.log()[-1]["cause"], self.log()[-1]["cost_usd"]), ("bad-answer", 0.02))
+        self.answer([{**self.FINDING, "claim": "a \ud83d \u2192 b"}]); self.assertIn("1 finding(s)", self.review(env={"PYTHONIOENCODING": "latin-1"}))
+        self.assertEqual([e["status"] for e in self.log()], ["error", "ran"])
+        log = self.repo / "docs/agent/review-lite.jsonl"; log.unlink(); log.mkdir()
+        out = self.review(); self.assertIn("1 finding(s)", out); self.assertIn("result not recorded", out); self.assertNotIn("FAILED", out)
+
+    def test_torn_last_log_line_costs_one_entry(self):
+        self.staged_code(); (self.repo / "docs/agent/review-lite.jsonl").write_text('{"task": "TA'); self.review()
+        self.assertIn("0 of 1 (0 %)", self.tool("report").stdout)
+
+    def test_unclear_settings_stop_the_review(self):
+        self.staged_code()
+        for own in ({"deny_path": ["x/"]}, {"deny_paths": "x/"}, {"deny_paths": [""]}, {"code_paths": ["./"]}, {"deny_paths": ["../x"]}, {"enabled": "no"}, {"min_lines": True}):
+            self.config(**own); self.assertIn("cause: config", self.review(), own)
+        self.put("docs/agent/stem-config.json", "{broken"); self.assertIn("cause: config", self.review())
+        self.assertFalse((self.tmp / "call.json").exists())
+
+    def test_small_change_switch_off_and_tron_skip_visibly(self):
+        self.assertIn("stage the change first", self.review())
+        self.staged_code(14); self.assertRegex(self.review(), r"SKIPPED, 14 changed code lines, limit 15")
+        self.staged_code(15); self.assertIn("SKIPPED", self.review(env={"STEM_TRON": "1"}))
+        self.assertEqual([e["reason"] for e in self.log()], ["small", "small", "tron"])
+        self.config(enabled=False); self.assertIn("SKIPPED, switched off", self.review())
+        self.assertFalse((self.tmp / "call.json").exists())
+
+    def test_without_claude_the_review_is_skipped_visibly(self):
+        (self.bin / "claude").unlink(); self.staged_code()
+        self.assertIn("SKIPPED, the claude command is not installed", self.review())
+        self.assertEqual((self.log()[0]["status"], self.log()[0]["reason"], self.log()[0]["cost_usd"]), ("skipped", "no-claude", None))
+
+    def test_call_is_read_only_and_confined(self):
+        self.staged_code(); self.review(); argv = self.call()["argv"]
+        self.assertEqual(argv[argv.index("--allowedTools") + 1:], ["Read(./**)", "Glob", "Grep"])
+        for flag in ("--restricted", "--strict-mcp-config", "--no-session-persistence"): self.assertIn(flag, argv)
+        for flag, value in {"--tools": "Read,Glob,Grep", "--permission-mode": "dontAsk", "--model": "haiku", "--max-budget-usd": "0.5", "--max-turns": "12"}.items():
+            self.assertEqual(argv[argv.index(flag) + 1], value)
+
+    def test_log_has_no_content_and_findings_stay_local(self):
+        self.staged_code(); out = self.review()
+        self.assertIn("#1 [high] src/a.py:3: off by one", out); self.assertIn("Check each one against the code yourself", out)
+        e = self.log()[0]
+        self.assertEqual(set(e), {"task", "ts", "status", "code_lines", "model", "cost_usd", "seconds", "findings"})
+        self.assertEqual((e["status"], e["model"], e["cost_usd"], e["findings"]), ("ran", "claude-haiku-9", 0.0123, 1))
+        self.assertNotIn("off by one", (self.repo / "docs/agent/review-lite.jsonl").read_text())
+        self.assertEqual(json.loads((self.repo / ".agent-logs/review-lite/TASK-7.json").read_text())["findings"][0]["claim"], "off by one")
+
+    def test_long_diff_says_that_it_was_cut(self):
+        self.put("src/a.py", "x = 1  # " + "y" * 90 + "\n"); self.put("src/b.py", ("z = '" + "z" * 90 + "'\n") * 900); self.commit("TASK-7: x")
+        self.assertIn("the rest was not reviewed", self.review()); self.assertTrue(self.log()[0]["cut"])
+
+    def test_failure_cause_is_logged_without_content(self):
+        cases = [("limit", dict(code=1, subtype="success", result="You've hit your weekly limit, resets 6am; a0 = 0")),
+                 ("login", dict(code=1, subtype="success", result="Failed to authenticate: this login reached its time limit and cannot be renewed. a0 = 0")),
+                 ("overloaded", dict(code=1, api_error_status=529, result="a0 = 0")), ("max-turns", dict(code=1, subtype="error_max_turns")),
+                 ("budget", dict(code=1, subtype="error_max_budget_usd")), ("claude-too-old", dict(code=1, raw="", stderr="error: unknown option '--restricted'")),
+                 ("network", dict(code=1, raw="", stderr="getaddrinfo ENOTFOUND")), ("unknown", dict(code=3, raw="", stderr="a0 = 0")),
+                 ("bad-answer", dict(result="no list, a0 = 0")), ("bad-answer", dict(result='{"findings": 3}'))]
+        self.staged_code()
+        for cause, kw in cases:
+            self.answer(**kw); out = self.review(); e = self.log()[-1]
+            self.assertIn(f"FAILED, no review took place (cause: {cause})", out); self.assertEqual((e["status"], e["cause"]), ("error", cause))
+            self.assertNotIn("a0 = 0", json.dumps(e))
+        self.assertIn('{"findings": 3}', (self.repo / ".agent-logs/review-lite/TASK-7.error.txt").read_text())
+
+    def test_unmeasured_cost_differs_from_zero(self):
+        self.staged_code()
+        self.answer(code=1, raw="", stderr="x"); self.review(); self.assertIsNone(self.log()[-1]["cost_usd"])
+        self.answer(code=1, result="x", total_cost_usd=0); self.review(); self.assertEqual(self.log()[-1]["cost_usd"], 0)
+        self.assertIn("cost 0 USD in total", self.tool("report").stdout); self.assertIn("cost unknown for 1 run(s)", self.tool("report").stdout)
+
+    def test_verdicts_and_report(self):
+        self.assertEqual(self.tool("report").stdout, "")
+        self.staged_code(); self.review()
+        self.assertEqual(self.tool("verdict", "TASK-7#1", "accepted", "abc123").returncode, 0)
+        for bad in (("TASK-7#2", "accepted"), ("TASK-7#0", "accepted"), ("TASK-7#1", "maybe"), ("TASK-8#1", "accepted")): self.assertNotEqual(self.tool("verdict", *bad).returncode, 0)
+        old = [{"task": "TASK-1", "ts": "2026-12-01T00:00:00Z", "status": "error", "cost_usd": 0.0}, {"task": "TASK-2", "ts": "2026-12-01T00:00:00Z", "status": "skipped"}]
+        with open(self.repo / "docs/agent/review-lite.jsonl", "a") as f: f.write("<<<<<<< torn\n" + "".join(json.dumps(e) + "\n" for e in old))
+        out = self.tool("report").stdout
+        for text in ("accepted finding 1 of 1 (100 %)", "judged findings 1 of 1", "failed runs 1 of 2 (50 %): not recorded 1", "skipped 1: small 1", "median 0.012 USD", "cost unknown for 1 run"): self.assertIn(text, out)
+        self.assertIn("failed runs 0 of 1", self.tool("report", "2026-12-02 00:00").stdout)
+
+    def test_new_review_starts_with_open_verdicts(self):
+        self.staged_code(); self.review(); self.tool("verdict", "TASK-7#1", "accepted")
+        rows = self.log(); rows.append({**rows[0], "ts": "2099-01-01T00:00:00Z"}); write_jsonl(self.repo / "docs/agent/review-lite.jsonl", rows)
+        self.assertIn("accepted finding 1 of 2 (50 %)", self.tool("report").stdout); self.assertIn("without verdict 1", self.tool("report").stdout)
+
+    def test_retro_metrics_shows_the_report(self):
+        shutil.copytree(SCRIPTS, self.repo / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
+        write_jsonl(self.repo / "docs/agent/review-lite.jsonl", [{"task": "TASK-7", "ts": now, "status": "error", "cause": "limit", "cost_usd": None}
+                                                                 for now in (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "2020-01-01T00:00:00Z")])
+        out = run(["bash", "scripts/retro-metrics.sh"], self.repo).stdout
+        self.assertIn("small-model review (review-lite, R-REVIEW)", out); self.assertIn("failed runs 1 of 1 (100 %): limit 1", out)
+
+    def test_outside_git_and_bad_task_id(self):
+        r = run([sys.executable, str(SCRIPTS / "review-lite.py"), "run", "TASK-7"], self.tmp); self.assertEqual(r.returncode, 0); self.assertIn("SKIPPED", r.stdout)
+        self.assertNotEqual(self.tool("run", "7; rm").returncode, 0)
+
+
 class RunTimes(Sandbox):
     """run.sh records each run in runs.tsv; run_stats.py prints RUN TIME hints and the cost per label."""
     def history(self, *walls, label="t", status="PASS", start=1_790_000_000):

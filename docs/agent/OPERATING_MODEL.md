@@ -456,13 +456,22 @@ Use the repository's existing task classification if one exists. Do not invent a
 
 ### Minor / low-risk work
 
-No separate LLM reviewer by default when:
+No separate LLM reviewer by default, apart from the small-model review below, when:
 
 - the change is narrow and locally understandable;
 - deterministic checks cover the important failure modes;
 - there are no security/data/API/migration concerns;
 - the agent encountered no substantial ambiguity;
 - the diff is small enough to inspect mechanically or during normal human merge flow.
+
+### Small-model review of code changes
+
+For every task that changes code and gets no independent review of the same change: when the affected tests pass and before the commit, stage the change and run `python3 scripts/review-lite.py run TASK-n`. A small model (Claude Haiku) reads the code diff for about one cent; the tool itself skips changes below 15 code lines, text-only changes, Tron runs and machines without the `claude` command.
+
+- **Check every finding against the code yourself.** About half are wrong. Fix what is real, then record each one: `review-lite.py verdict TASK-n#k accepted|rejected|duplicate`. Commit `docs/agent/review-lite.jsonl` with the task.
+- **It never replaces the independent review**: where a trigger below applies, that review runs, whatever the small model found.
+- **`SKIPPED` or `FAILED` blocks nothing**: write the printed reason in the task notes and close the task; do not repeat a failed run more than once.
+- **What it sends:** only code files, the task's description and acceptance criteria, the triggers below and the project's invariants if it has any. Folders with the usual names for data, secrets and the backlog stay out. Code paths, more denied folders and an off switch: `review_lite` in `docs/agent/stem-config.json` (keys: header of the script).
 
 ### Normal work
 

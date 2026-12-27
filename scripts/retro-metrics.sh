@@ -208,6 +208,7 @@ if [ -f scripts/context-report.py ] && [ -n "$py" ]; then
 fi
 if [ -n "$py" ] && [ -f scripts/run_stats.py ]; then $py scripts/run_stats.py report "${AGENT_LOG_DIR:-.agent-logs}/runs.tsv" "$epoch" 2>/dev/null; fi   # TASK-645: cost per run.sh label
 if [ -n "$py" ] && [ -f scripts/reject-stats.py ]; then $py scripts/reject-stats.py "$sincefull" --tasks "$done_p" 2>/dev/null; fi   # TASK-646: work turned back by commit hooks and backlog CLI
+if [ -n "$py" ] && [ -f scripts/review-lite.py ]; then $py scripts/review-lite.py report "$sinceutc" 2>/dev/null; fi   # small-model review: hit rate, failed runs, cost
 # TASK-484 extension point: project-owned scripts/local/retro-metrics-extra.sh appends its own numbers (args: the since value); never edit this file for that
 if [ -f scripts/local/retro-metrics-extra.sh ]; then echo; bash scripts/local/retro-metrics-extra.sh "$since" 2>/dev/null || true; fi
 exit 0  # TASK-513: a missing or failing extension must not make retro-run.py mark the metrics step blocked
