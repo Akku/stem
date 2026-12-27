@@ -129,12 +129,11 @@ class Ctx:
         return n
 
     def muted(self, tid):
-        """(signal types the user declined, own code files at which they return)."""
-        d = self.state["declined"].get(tid)
-        if not d or not self.code:
-            return set(), 0
-        back = max(round(d["code_files"] * DECLINE_GROWTH), d["code_files"] + DECLINE_FILES)
-        return (set(d["signals"]), back) if len(self.code.code) < back else (set(), 0)
+        """{declined signal type: own code files at which it returns}, without those that have returned."""
+        if not self.state["declined"].get(tid) or not self.code:
+            return {}
+        back = {k: max(round(d["code_files"] * DECLINE_GROWTH), d["code_files"] + DECLINE_FILES) for k, d in self.state["declined"][tid].items()}
+        return {k: n for k, n in back.items() if len(self.code.code) < n}
 
     def last_run(self, tid):
         for run in reversed(self.state["runs"]):
@@ -306,7 +305,7 @@ SIGNALS = {k[4:]: v for k, v in globals().items() if k.startswith("sig_")}
 def evaluate(c, t, fired_types=None):
     """Returns (kind, fired, ratio, reason) for the trigger or signal of topic t, or None when it has neither (or all are declined).
     A list of signals fires when any one does (strongest wins). fired_types: a list that collects the types that fire."""
-    muted = c.muted(t["id"])[0]
+    muted = c.muted(t["id"])
     for key in ("trigger", "signal"):
         specs = t.get(key)
         if specs is None:
@@ -329,6 +328,8 @@ def evaluate(c, t, fired_types=None):
         if not results:
             continue
         fired, ratio, reason = max(results, key=lambda r: (r[0], r[1]))
+        if fired and t.get("signal_only"):  # --decline mutes every firing signal, so the user must see all of them
+            reason = "; ".join(r[2] for r in sorted(results, key=lambda r: -r[1]) if r[0])
         return key, fired, ratio, reason
     return None
 
@@ -412,12 +413,13 @@ def decline(c, topics, tid, reason):
         die("--decline needs --reason TEXT")
     if not c.code:
         die("--decline needs scripts/code_facts.py")
-    earlier, types = c.muted(tid)[0], []
+    types = []
     evaluate(c, t, types)
     if not types:
         die(f"{tid}: no signal fires now, nothing to decline")
-    c.state["declined"][tid] = {"date": c.now.isoformat(), "reason": reason.strip(), "signals": sorted(earlier | set(types)), "code_files": len(c.code.code)}
-    return f"declined: {tid} ({', '.join(types)}) until the project has {c.muted(tid)[1]} own code files (now {len(c.code.code)})"
+    entry = {"date": c.now.isoformat(), "reason": reason.strip(), "code_files": len(c.code.code)}
+    c.state["declined"].setdefault(tid, {}).update({k: dict(entry) for k in types})
+    return f"declined: {tid} ({', '.join(types)}) until the project has {c.muted(tid)[types[0]]} own code files (now {len(c.code.code)})"
 
 
 def open_facts(c, topics):
@@ -472,8 +474,9 @@ def main():
     for name in open_facts(c, topics):
         print(f"\nASK ONCE {name}: {code_facts.FACTS[name]}\n  store the user's answer: python3 scripts/retro-topics.py --set {name}=yes|no")
     for tid in state["declined"]:
-        if tid in by_id and c.muted(tid)[1]:
-            print(f"\ndeclined on {state['declined'][tid]['date']}, returns at {c.muted(tid)[1]} own code files (now {len(c.code.code)}): {tid} ({state['declined'][tid]['reason']})")
+        for kind, back in c.muted(tid).items() if tid in by_id else ():
+            d = state["declined"][tid][kind]
+            print(f"\ndeclined on {d['date']}, returns at {back} own code files (now {len(c.code.code)}): {tid}/{kind} ({d['reason']})")
 
 
 if __name__ == "__main__":

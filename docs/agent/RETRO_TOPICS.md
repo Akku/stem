@@ -44,7 +44,7 @@ Besides measured data, task learnings and your own input, each retro gets a few 
 
 - **Facts** correct or complete the measurement: `python3 scripts/retro-topics.py --set NAME=VALUE` with `external_readers=yes|no`, `module_map=<path>`, `linter=<languages or all>`, `ignore_code=<paths>`. An empty value deletes the fact.
 - **External readers** cannot be measured. The picker prints `ASK ONCE external_readers` until the answer is stored.
-- **Refusal:** `python3 scripts/retro-topics.py --decline linter --reason "..."` mutes the signals that fire now until the project has 1.5 times as many own code files (at least 25 more). Other signals of the topic stay active.
+- **Refusal:** `python3 scripts/retro-topics.py --decline linter --reason "..."` mutes the signals that fire now (the printed reason names all of them) until the project has 1.5 times as many own code files (at least 25 more). Other signals of the topic stay active; each refusal keeps its own reason and count.
 
 Facts and refusals are stored in the state file.
 

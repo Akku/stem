@@ -33,6 +33,8 @@ CONFIGS = {"js": r"\.?eslint(rc(\.\w+)?|\.config\.\w+)|biome\.jsonc?|\.?oxlintrc
 # language -> a linter named in a file that runs tools (RUNNERS) or in a shared configuration file
 COMMANDS = {"js": r"eslint|biome|oxlint|jshint", "py": r"ruff|pylint|flake8", "php": r"phpcs|phpstan|psalm|php-cs-fixer|php_codesniffer", "sh": r"shellcheck",
             "go": r"golangci-lint|staticcheck", "rb": r"rubocop", "swift": r"swiftlint", "rs": r"clippy", "kt": r"ktlint|detekt", "java": r"checkstyle", "c": r"clang-tidy|cppcheck"}
+DIRECTIVES = re.compile(r"(eslint|oxlint|jshint|shellcheck|phpcs|php-cs-fixer|golangci-lint|rubocop|swiftlint|ktlint|checkstyle|cppcheck)[-:](disable|enable|ignore)\S*"
+                        r"|shellcheck (disable|enable|source|shell)=|biome-ignore\S*|@?(phpstan|psalm)-[a-z]\S*|(pylint|ruff|flake8|phpcs|rubocop|swiftlint|staticcheck)\s?:\s?\w\S*")
 RUNNERS = re.compile(r"(^|/)(package\.json|composer\.json|pyproject\.toml|setup\.cfg|tox\.ini|\.pre-commit-config\.ya?ml|Makefile|justfile|noxfile\.py|lefthook\.ya?ml)$"
                      r"|^\.github/workflows/|^\.gitlab-ci\.yml$|^scripts/local/|^\.husky/")
 MAP_NAME = re.compile(r"^(docs/|docs/agent/|doc/)?(architecture|code[-_]?map|module[-_]?map|modules)\.md$", re.I)
@@ -43,7 +45,7 @@ UPKEEP = ("backlog/", "docs/agent/", ".", "scripts/", "AGENTS.md", "CLAUDE.md", 
 def git(root, *args, stdin=None):
     env = dict(os.environ, GIT_OPTIONAL_LOCKS="0")
     try:
-        r = subprocess.run(["git", "-c", "core.quotepath=off", *args], cwd=root, capture_output=True, text=True, errors="replace", timeout=30, input=stdin, env=env)
+        r = subprocess.run(["git", "-c", "core.quotepath=off", "-c", "log.showSignature=false", *args], cwd=root, capture_output=True, text=True, errors="replace", timeout=30, input=stdin, env=env)
     except (OSError, subprocess.SubprocessError):
         return ""
     return r.stdout if r.returncode == 0 else ""
@@ -61,13 +63,17 @@ def read(path, size=None):
         return b""
 
 
+def ignored(path, ignore):
+    return any(path == i.rstrip("/") or path.startswith(i.rstrip("/") + "/") for i in ignore)
+
+
 def is_own(path, ignore):
     """Path rules only; content and .gitattributes are checked in Facts."""
     parts = path.split("/")
     if parts[0] == "scripts" and (path.startswith(STEM_DIRS) or path[8:] in STEM_SCRIPTS):
         return False
     return not (any(p in SKIP_DIRS or p.startswith(".") for p in parts[:-1]) or path.startswith("docs/agent/") or GENERATED.search(parts[-1])
-                or any(path == i.rstrip("/") or path.startswith(i.rstrip("/") + "/") for i in ignore))
+                or ignored(path, ignore))
 
 
 def lang(path):
@@ -77,12 +83,16 @@ def lang(path):
 class Facts:
     def __init__(self, root, facts=None):
         self.root, self.facts = pathlib.Path(root), facts or {}
-        self.ignore = words(self.facts.get("ignore_code"))
+        self.ignore = [w[2:] if w.startswith("./") else w for w in words(self.facts.get("ignore_code"))]
         self.files = [f for f in git(root, "ls-files", "-z").split("\0") if f]
-        code = [f for f in self.files if lang(f) and is_own(f, self.ignore)]
-        marked = self._marked(code)
-        self.code = [f for f in code if f not in marked and not GENERATED_HEAD.search(read(self.root / f, 400))]
+        self.code = self._own_code(self.files)
         self.map = self._map()
+
+    def _own_code(self, paths):
+        """The own code files among the paths (deleted ones too, as far as path and .gitattributes tell)."""
+        code = [f for f in paths if lang(f) and is_own(f, self.ignore)]
+        marked = self._marked(code)
+        return [f for f in code if f not in marked and not GENERATED_HEAD.search(read(self.root / f, 400))]
 
     def _marked(self, paths):
         """Files marked vendored or generated in .gitattributes."""
@@ -103,13 +113,15 @@ class Facts:
         if "all" in told:
             return set(LANG.values())
         found, text = set(told), []
-        for f in self.files:
+        tools = [f for f in self.files if RUNNERS.search(f) or any(re.fullmatch(rx, f.rsplit("/", 1)[-1]) for rx in CONFIGS.values())]
+        marked = self._marked(tools)
+        for f in tools:
             parts = f.split("/")
-            if any(p in SKIP_DIRS for p in parts[:-1]):
+            if f in marked or any(p in SKIP_DIRS for p in parts[:-1]) or ignored(f, self.ignore):
                 continue
             found |= {k for k, rx in CONFIGS.items() if re.fullmatch(rx, parts[-1])}
             if RUNNERS.search(f):
-                text.append(re.sub(r"shellcheck (disable|source|shell|enable)=", "", read(self.root / f).decode(errors="replace")))
+                text.append(DIRECTIVES.sub("", read(self.root / f).decode(errors="replace")))
         text = "\n".join(text)
         found |= {k for k, rx in COMMANDS.items() if re.search(rf"(?<![\w-])({rx})(?![\w])", text)}
         return found
@@ -121,8 +133,8 @@ class Facts:
 
     def _map(self):
         told = self.facts.get("module_map")
-        if told:
-            return told if (self.root / told).exists() else None
+        if told and (self.root / told).is_file():
+            return told
         return next(iter(sorted((f for f in self.files if MAP_NAME.match(f)), key=len)), None)
 
     def _since(self, paths):
@@ -132,8 +144,8 @@ class Facts:
     def map_drift(self):
         """Own code files added, deleted or renamed since the module map last changed (0 without a committed map)."""
         at = self._since([self.map]) if self.map else ""
-        names = git(self.root, "log", "--diff-filter=ADR", "--name-only", "-z", "--format=", f"{at}..HEAD").replace("\n", "\0").split("\0") if at else []
-        return len({f for f in names if f and lang(f) and is_own(f, self.ignore)})
+        names = git(self.root, "log", "--relative", "--diff-filter=ADR", "--name-only", "-z", "--format=", f"{at}..HEAD").replace("\n", "\0").split("\0") if at else []
+        return len(self._own_code(sorted({f for f in names if f})))
 
     def readmes(self):
         return [f for f in self.files if "/" not in f and README_NAME.match(f)]
@@ -143,9 +155,12 @@ class Facts:
         at = self._since(self.readmes()) if self.readmes() else ""
         if not at:
             return None
-        days = (now - dt.date.fromisoformat(git(self.root, "log", "-1", "--format=%cs", at).strip())).days
-        log = git(self.root, "log", "--name-only", "--format=%x01", f"{at}..HEAD").split("\x01")
-        return days, sum(1 for c in log if any(f and not f.startswith(UPKEEP) for f in c.splitlines()))
+        try:
+            days = (now - dt.date.fromisoformat(git(self.root, "log", "-1", "--format=%cs", at).strip())).days
+        except ValueError:
+            return None
+        log = git(self.root, "log", "--relative", "--name-only", "-z", "--format=%x01", f"{at}..HEAD").split("\x01")
+        return days, sum(1 for c in log if any(f and not f.startswith(UPKEEP) for f in c.replace("\n", "\0").split("\0")))
 
 
 def main():
