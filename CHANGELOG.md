@@ -3,6 +3,7 @@
 Newest first. Projects read the entries newer than their `STEM_VERSION` (see `stem-update` skill). Each entry: what changed and who benefits; renames and removals get a `Migration:` line (what to rename or delete) that `stem-update` carries out.
 
 ## Unreleased
+- **Port check names the current default effort (TASK-626):** the reference environment is now Sonnet 5.6 with `high` effort, matching the default for new sessions (before: `medium`). Only the text changes; the offer still depends on OS and agent.
 - **New sessions get the newest model and an effort that fits it (TASK-647):** a handoff or batch start now uses `high` effort for the mid tier and `medium` for the larger tier (before: `high` for every model; XL coordinators stay at `high`). A model version counts only when you name it for that start; versions in memory notes or `AGENTS.md` stand for the family, so an old note no longer starts sessions on an outdated model. Migration: remove version numbers from the `Model:` line in `AGENTS.md` and from memory notes about handoffs.
 
 ## 2.10.0
