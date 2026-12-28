@@ -87,6 +87,7 @@ Muster, die sich im Alltag bewährt haben (aus hunderten echter Sessions abgelei
 8. **Du gibst frei, was deinen Rechner verlässt.** Sag *„zeig es mir vor dem Push“*. Vor einem Release lässt du Changelog, Version und Tag vorbereiten und zeigen; du gibst das Go.
 9. **Alle paar Tasks eine Retro.** Sag, was dich geärgert hat; aus Reibung wird eine kleine Änderung, die die nächste Retro prüft. Mitgebrachte Lauf- und Feldberichte sind der beste Input.
 10. **Parallele Sessions sind okay.** Eine Session pro Task; in laufende greifst du nicht ein. Längere unbeaufsichtigte Arbeit gehört in den [Tron-Modus](#optional-tron-modus-ein-meilenstein-unbeaufsichtigt-gebaut).
+11. **XL: die autonome One-Shot-Größe.** Für ein großes, zusammenhängendes Ergebnis sag *„mach daraus einen XL-Auftrag“*. Der Agent klärt Ziel und Rahmen ausführlich mit dir (jederzeit möglich: *„ab hier entscheidest du“*); nach deinem Ja teilt er die Arbeit selbst ein und baut ohne Freigabe je Task durch, bis nichts mehr offen ist und du das Ergebnis abnimmst.
 
 ## Optional: Claude Code in einer Docker-Sandbox
 

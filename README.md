@@ -87,6 +87,7 @@ Patterns that work well in daily use (distilled from hundreds of real sessions).
 8. **You approve what leaves your machine.** Ask to *"show me before pushing"*. Before a release, let the agent prepare changelog, version and tag and show them to you; you give the go.
 9. **Run a retro every few tasks.** Tell it what annoyed you; friction becomes a small change that the next retro checks. Brought-back run reports and field reports are the best input.
 10. **Parallel sessions are fine.** One session per task; do not intervene in a running one. Longer unattended work goes to [Tron mode](#optional-tron-mode-one-milestone-built-unattended).
+11. **XL: the autonomous one-shot size.** For one large, coherent result say *"make this an XL mandate"*. The agent settles goal and limits with you in detail (at any point: *"from here on you decide"*); after your yes it cuts the work itself and builds without approval per task until nothing is left open and you accept the result.
 
 ## Optional: run Claude Code in a Docker sandbox
 

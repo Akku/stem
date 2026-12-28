@@ -4,6 +4,7 @@ Newest first. Projects read the entries newer than their `STEM_VERSION` (see `st
 
 ## Unreleased
 - **Clear words on what the small-model review sends (TASK-648):** setup and `stem-update` now give the agent a fixed text for the user: the check starts on the user's computer and sends the code change, the task text and the review rules to Anthropic, single other code files when needed, not the whole project. Before, agents made up their own wording ("in the cloud"), which sounded like an upload of the project. README and the 2.11.0 entry are corrected; the script itself is unchanged. Migration: copy `.claude/skills/stem-update/SKILL.md`; if the user was told about the review before, tell them the new text once.
+- **README and start guides match the current behaviour:** the README explains XL, the autonomous one-shot size, and names the current default (high effort); the start guides say that the agent starts the next session itself in the Claude desktop app and list all standard skills; the results page names the current context threshold. For new users; nothing to migrate.
 
 ## 2.11.0
 - **Port check names the current default effort (TASK-626):** the reference environment is now Sonnet 5.6 with `high` effort, matching the default for new sessions (before: `medium`). Only the text changes; the offer still depends on OS and agent.
