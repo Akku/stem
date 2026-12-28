@@ -33,7 +33,7 @@ STEM is a starting point for agent-driven development with Git and Backlog.md. Y
 - Git, Backlog.md, a vision document, milestones (vertical slice → MVP → moonshot) and the first 3–7 tasks derived from your goal. The agent will ask you what you imagine for each of the three.
 - Short agent rules (`AGENTS.md`) that load further rules only when needed – designed to keep the agent's context small.
 - `scripts/run.sh` keeps long test/CI output out of the context; `scripts/session-start.sh` gives a compact status at session start.
-- Skills for recurring work: `retro`, `handoff`, `promote-learning`, `stem-update`.
+- Skills for recurring work: `alignment`, `handoff`, `retro`, `stem-update`, `promote-learning`, `port-check`.
 
 ## Working day to day
 
@@ -42,7 +42,7 @@ STEM is a starting point for agent-driven development with Git and Backlog.md. Y
 - Work is backlog-driven: every change is a task with acceptance criteria. View it with `backlog board` or `backlog browser`.
 - When the agent reports a newer STEM version at session start, you can let the `stem-update` skill bring your project up to date (your approval is required).
 - When a milestone has no tasks left, the agent proposes the next ones; you decide.
-- When the agent says the context is large, it has written the handoff; open a new session and say "continue with the handoff" (the new session starts informed). Optional: a status line can show the context usage in Claude Code (see its docs).
+- When the context gets large, the agent saves the state. In the Claude desktop app it then starts the next session itself; where that is not possible, it gives you a ready prompt to paste into a new session. Optional: a status line can show the context usage in Claude Code (see its docs).
 - End a session with the `handoff` skill; the next session starts from `docs/agent/HANDOFF.md`.
 - Optional, preview: let agents build one prepared milestone unattended, for example overnight in a sandbox (Tron mode, off by default): see the [Tron guide](docs/TRON-GUIDE.md).
 - After the first milestone, run a retro (`retro` skill). It also reviews the harness itself, including everything collected for it in `docs/agent/NEXT_RETRO.md`.

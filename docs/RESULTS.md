@@ -18,7 +18,7 @@ From v0.1.0 to v2.9.0 the rules file grew by a factor of 2.6 (25 kB to 66 kB), w
 
 ![Median peak context per week](assets/results-session-size.png)
 
-The median peak context of a session fell from several hundred thousand tokens in the first weeks to 135k to 147k in most weeks since 2026-10-19, with two lower weeks: 47k (week of 2026-11-09, many short sessions) and 79k (week of 2026-12-21, still incomplete); the earlier weeks rest on 2 to 5 sessions each. The handoff rule (start a new session by about 100k) and the context notice are the intended cause, but this data cannot prove it; session habits changed too.
+The median peak context of a session fell from several hundred thousand tokens in the first weeks to 135k to 147k in most weeks since 2026-10-19, with two lower weeks: 47k (week of 2026-11-09, many short sessions) and 79k (week of 2026-12-21, still incomplete); the earlier weeks rest on 2 to 5 sessions each. The handoff rule (start a new session when the context gets large) and the context notice (today at 130k tokens or more) are the intended cause, but this data cannot prove it; session habits changed too.
 
 ## What these curves do not show
 

@@ -33,7 +33,7 @@ STEM ist ein Startpunkt für agentische Entwicklung mit Git und Backlog.md. Du g
 - Git, Backlog.md, ein Vision-Dokument, Meilensteine (Vertical Slice → MVP → Moonshot) und die ersten 3–7 Tasks aus deinem Ziel. Der Agent fragt dich, was du dir jeweils darunter vorstellst.
 - Kurze Agentenregeln (`AGENTS.md`), die weitere Regeln nur bei Bedarf laden – darauf ausgelegt, den Kontext des Agenten klein zu halten.
 - `scripts/run.sh` hält lange Test-/CI-Ausgaben aus dem Kontext; `scripts/session-start.sh` liefert beim Sitzungsstart einen kompakten Stand.
-- Skills für wiederkehrende Aufgaben: `retro`, `handoff`, `promote-learning`, `stem-update`.
+- Skills für wiederkehrende Aufgaben: `alignment`, `handoff`, `retro`, `stem-update`, `promote-learning`, `port-check`.
 
 ## Im Alltag
 
@@ -42,7 +42,7 @@ STEM ist ein Startpunkt für agentische Entwicklung mit Git und Backlog.md. Du g
 - Die Arbeit ist backlog-getrieben: jede Änderung ist ein Task mit Akzeptanzkriterien. Ansehen mit `backlog board` oder `backlog browser`.
 - Meldet der Agent zu Sitzungsbeginn eine neuere STEM-Version, kann der Skill `stem-update` dein Projekt aktualisieren (nur mit deiner Zustimmung).
 - Hat ein Meilenstein keine Tasks mehr, schlägt der Agent die nächsten vor; du entscheidest.
-- Sagt der Agent, dass der Kontext groß ist, hat er das Handoff geschrieben; öffne eine neue Sitzung und sage „Mach mit dem Handoff weiter“ (die neue Sitzung startet informiert). Optional: Eine Statuszeile kann in Claude Code die Kontextnutzung anzeigen (siehe deren Dokumentation).
+- Wird der Kontext groß, sichert der Agent den Stand. In der Claude-Desktop-App startet er die nächste Sitzung danach selbst; wo das nicht geht, gibt er dir einen fertigen Prompt, den du in eine neue Sitzung einfügst. Optional: Eine Statuszeile kann in Claude Code die Kontextnutzung anzeigen (siehe deren Dokumentation).
 - Eine Sitzung endet mit dem Skill `handoff`; die nächste beginnt mit `docs/agent/HANDOFF.md`.
 - Optional, Vorschau: Agenten bauen einen vorbereiteten Meilenstein unbeaufsichtigt, z. B. über Nacht in einer Sandbox (Tron-Modus, standardmäßig aus): siehe [Tron-Anleitung](docs/TRON-GUIDE.de.md).
 - Nach dem ersten Meilenstein: Retro (Skill `retro`). Sie prüft auch das Harness selbst, inklusive allem, was dafür in `docs/agent/NEXT_RETRO.md` gesammelt ist.

@@ -10,7 +10,7 @@
 
 </div>
 
-STEM is a template on the process layer of the harness to kickstart your project with things like alignment, vision, breaking the vision down and learning from your process so far. It sits on top of the coding agent you already use (preferably Claude Code) and only needs a medium model like Sonnet on medium thinking, as tasks get cut small. STEM also adds some necessary tools to support this process. Copy it as a template (or unzip it into your new project folder) to kickstart your agile project.
+STEM is a template on the process layer of the harness to kickstart your project with things like alignment, vision, breaking the vision down and learning from your process so far. It sits on top of the coding agent you already use (preferably Claude Code) and only needs a medium model like Sonnet on high effort, as tasks get cut small. STEM also adds some necessary tools to support this process. Copy it as a template (or unzip it into your new project folder) to kickstart your agile project.
 
 ## Why STEM
 

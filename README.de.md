@@ -10,7 +10,7 @@
 
 </div>
 
-STEM ist ein Template auf der Prozessebene des Harness, mit dem du dein Projekt schnell startest: mit Alignment, Vision, dem Herunterbrechen der Vision in kleine Schritte und dem Lernen aus deinem bisherigen Prozess. Es setzt auf dem Coding-Agenten auf, den du schon nutzt (am besten Claude Code), und braucht nur ein mittleres Modell wie Sonnet mit mittlerem Denkaufwand, weil die Aufgaben klein geschnitten werden. Dazu bringt STEM einige Werkzeuge mit, die diesen Prozess unterstützen. Kopiere es als Template (oder entpacke es in deinen neuen Projektordner), um dein agiles Projekt zu starten.
+STEM ist ein Template auf der Prozessebene des Harness, mit dem du dein Projekt schnell startest: mit Alignment, Vision, dem Herunterbrechen der Vision in kleine Schritte und dem Lernen aus deinem bisherigen Prozess. Es setzt auf dem Coding-Agenten auf, den du schon nutzt (am besten Claude Code), und braucht nur ein mittleres Modell wie Sonnet mit hohem Denkaufwand, weil die Aufgaben klein geschnitten werden. Dazu bringt STEM einige Werkzeuge mit, die diesen Prozess unterstützen. Kopiere es als Template (oder entpacke es in deinen neuen Projektordner), um dein agiles Projekt zu starten.
 
 ## Warum STEM
 
@@ -167,6 +167,7 @@ Stand laut eigener Dokumentation der Projekte, November 2026; diese Projekte än
 | `scripts/review-lite.py` | Billige Zweitprüfung der Code-Änderung eines Tasks durch ein kleines Modell (Claude Haiku, etwa ein Cent): startet auf deinem Rechner und schickt die Code-Änderung, den Aufgabentext und die Prüfregeln an Anthropic, bei Bedarf einzelne weitere Code-Dateien, nie das ganze Projekt; Ordner je Projekt in `docs/agent/stem-config.json`, der Agent prüft jeden Befund selbst (`R-REVIEW`) |
 | `scripts/run.sh` | Kompakte Ausgabe für Tests/CI/CLI (Exitcode bleibt erhalten, Volllog im git-ignorierten `.agent-logs/`, `evidence:`-Verweis für Task-Notizen; nicht zitierte Logs älter als 30 Tage werden gelöscht) |
 | `scripts/session-start.sh` | Zustandsüberblick zum Sitzungsstart (Branch, Änderungen, Tasks, Übergabe); ändert keine Projektdateien, `STEM_OFFLINE=1` ohne Netzwerk |
+| `scripts/sandbox.sh`, `docker/` | Optional: Claude Code in einem Docker-Container ausführen (Projekt nur in einem Volume; Netzmodus `--strict`) |
 | `docs/agent/OPERATING_MODEL.md` | Regeln mit stabilen IDs (`R-*`), gezielt per ID geladen |
 | `docs/agent/model-classes.json` | Welche Modellfamilien beim Sitzungsstart die kürzeren `lean`-Hinweise bekommen; jedes andere Modell bekommt die vollen Regeln |
 | `docs/agent/ADVANCED.md` | Selten gebrauchte Regeln (Parallelität, Messung, Routing, lokale Modelle) |
@@ -175,6 +176,7 @@ Stand laut eigener Dokumentation der Projekte, November 2026; diese Projekte än
 | `docs/TRON-GUIDE.md` / `docs/TRON-GUIDE.de.md` | Anleitung zum Tron-Modus (EN/DE) |
 | `docs/agent/EXPERIMENTS.md` | Hypothesen, Messgrößen, Basislinien und Evidenzgrade für dauerhaft kostenwirksame Regeln |
 | `docs/agent/NEXT_RETRO.md` | Alles für die nächste Retro an einem Ort: fällige Prüfungen, Beobachtungen, Punkte für die erste Retro |
+| `docs/agent/RETRO_TOPICS.md` | Die Reflexionsfragen, aus denen jede Retro einige nimmt, wie sie ausgewählt werden und wie du sie änderst |
 | `docs/agent/PITFALLS.md` | Wachsende Liste technischer Stolperfallen |
 
 </details>
