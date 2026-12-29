@@ -25,32 +25,39 @@ since_pc=${STEM_PLAN_CHECK_SINCE:-2026-11-30}
 if [ $# -gt 0 ]; then xl_count=1; else xl_count=0; fi
 # TASK-481: the Done checks run in ONE python process (scripts/check-backlog-done.py; the shell loop below spawned ~15 processes per Done task and took
 # minutes on a mature backlog). The shell loop stays as fallback for hosts without python3; a python failure is reported as a problem, never as ok.
-xl_was_done() {  # HEAD already holds this task (by ID: a retitled task has a new file name) as Done
-  local pre p; pre=$(basename "$1"); pre="${pre%% - *} - "
-  while IFS= read -r p; do
-    case "${p##*/}" in "$pre"*) git show "HEAD:$p" 2>/dev/null | grep -qE "$ST_DONE_RE" && return 0 ;; esac
-  done < <(git -c core.quotePath=false ls-tree -r --name-only HEAD backlog/tasks backlog/completed backlog/archive/tasks 2>/dev/null)
+xl_was_done() {  # HEAD, or the branch being merged, already holds this task (by ID: a retitled task has a new file name) as Done
+  local pre p ref; pre=$(basename "$1"); pre="${pre%% - *} - "
+  for ref in HEAD MERGE_HEAD; do
+    while IFS= read -r p; do
+      case "${p##*/}" in "$pre"*) git show "$ref:$p" 2>/dev/null | grep -qE "$ST_DONE_RE" && return 0 ;; esac
+    done < <(git -c core.quotePath=false ls-tree -r --name-only "$ref" backlog/tasks backlog/completed backlog/archive/tasks 2>/dev/null)
+  done
   return 1
 }
-xl_review_shell() {  # ID, 'XL review:' lines on stdin; same gates and texts as xl_review in check-backlog-done.py; prints one problem per line
-  local lines s c t f need sha pat code n h subject; lines=$(cat)
-  s=$(printf '%s\n' "$lines" | grep -oE 'sample [0-9]{1,9}/[0-9]{1,9}, [0-9]{1,9} failed' | tail -1)
-  if [ -z "$s" ]; then echo "no 'XL review:' line names its 'sample <checked>/<total>, <failed> failed'"
+xl_review_shell() {  # ID, 1 when the scope changed, 'XL review:' lines on stdin; same gates and texts as xl_review in check-backlog-done.py; prints one problem per line
+  local lines all s c t f mc=0 mt=0 mf=0 need sha pat code n h subject; lines=$(cat)
+  all=$(printf '%s\n' "$lines" | grep -oE 'sample [0-9]{1,9}/[0-9]{1,9}, [0-9]{1,9} failed')
+  if [ -z "$all" ]; then echo "no 'XL review:' line names its 'sample <checked>/<total>, <failed> failed'"
   else
-    s=${s#sample }; c=$((10#${s%%/*})); s=${s#*/}; t=$((10#${s%%,*})); s=${s#*, }; f=$((10#${s%% *}))
+    while IFS= read -r s; do   # the last line counts, the largest values show whether something was dropped
+      s=${s#sample }; c=$((10#${s%%/*})); s=${s#*/}; t=$((10#${s%%,*})); s=${s#*, }; f=$((10#${s%% *}))
+      [ "$c" -le "$mc" ] || mc=$c; [ "$t" -le "$mt" ] || mt=$t; [ "$f" -le "$mf" ] || mf=$f
+    done <<< "$all"
     need=$(((t + 9) / 10)); [ "$need" -ge 10 ] || need=10; [ "$need" -le "$t" ] || need=$t
     if [ "$c" -gt "$t" ] || [ "$f" -gt "$c" ]; then echo "the review sample $c/$t, $f failed is impossible"
+    elif [ "$2" != 1 ] && [ "$c/$t/$f" != "$mc/$mt/$mf" ]; then echo "the last review sample $c/$t, $f failed is smaller than an earlier one: count everything checked so far, failed items stay counted (rework only: 'sample unchanged')"
     elif [ "$c" -lt "$need" ]; then echo "the review sample $c/$t is too small (at least $need)"
     elif [ "$c" -lt "$t" ] && [ $((f * 20)) -ge "$c" ]; then echo "$f of $c sampled items failed (5 % or more): extend the sample or check every item"; fi
   fi
   sha=$(printf '%s\n' "$lines" | tail -1 | grep -oE 'up to [0-9a-f]{7,40}([^0-9A-Za-z]|$)' | tail -1 | sed -E 's/^up to ([0-9a-f]+).*/\1/')
   if [ -z "$sha" ]; then echo "the last 'XL review:' line names no reviewed commit ('up to <commit>')"; return; fi
-  if ! git merge-base --is-ancestor "$sha" HEAD 2>/dev/null; then echo "the reviewed commit $sha is not in the history of this branch"; return; fi
-  pat="(^|[^A-Za-z0-9-])$(printf %s "$1" | sed 's/\./\\./g')([^0-9]|\$)"
-  code=$({ git -c core.quotePath=false diff --cached --name-only
+  if ! git merge-base --is-ancestor "$sha" HEAD 2>/dev/null; then echo "the reviewed commit $sha is not in the history of this branch (after a rebase the reviewer confirms the new commit in a new line, then the user accepts; shallow clone: git fetch --unshallow)"; return; fi
+  pat="(^|[^A-Za-z0-9-])$(printf %s "$1" | sed 's/\./\\./g')([^0-9.]|\$)"
+  code=$({ git diff --cached --no-renames --name-only -z
     git log --format='%H %s' "$sha..HEAD" | while read -r h subject; do
-      printf '%s\n' "$subject" | grep -qiE "$pat" && git -c core.quotePath=false diff-tree --no-commit-id --name-only -r "$h"
-    done; } | grep -v '^$' | grep -viE '^(backlog|docs/agent)/|\.(md|txt|rst|adoc)$' | LC_ALL=C sort -u)
+      printf '%s\n' "${subject%%:*}" | grep -qiE "$pat" && git diff-tree --cc --no-commit-id --name-only -r -z "$h"
+    done; } | tr '\0' '\n' | awk 'NF { l = tolower($0) }
+      NF && (l !~ /^(backlog|docs\/agent)\/|\.(md|txt|rst|adoc)$/ || l ~ /(^|\/)((requirements|constraints)[^\/]*|cmakelists)\.txt$/)' | LC_ALL=C sort -u)
   if [ -n "$code" ]; then
     n=$(printf '%s\n' "$code" | wc -l | tr -d ' '); if [ "$n" -gt 1 ]; then n=" and $((n - 1)) more"; else n=""; fi
     echo "code changed after the reviewed commit $sha: $(printf '%s\n' "$code" | head -1)$n (review these changes, then add a new 'XL review:' line)"
@@ -80,7 +87,7 @@ xl_checks_shell() {  # FILE ID STATUS; same gates and texts as xl_problems in ch
     return
   fi
   while IFS= read -r out; do [ -z "$out" ] || { echo "$msg $out; R-XL, docs/agent/XL.md"; bad=1; }
-  done < <(printf '%s\n' "$notes" | tr -d '\r' | grep -E '^[[:space:]]*XL review:[[:space:]]*[^<[:space:]]' | xl_review_shell "$2")
+  done < <(printf '%s\n' "$notes" | tr -d '\r' | grep -E '^[[:space:]]*XL review:[[:space:]]*[^<[:space:]]' | xl_review_shell "$2" "$(printf '%s\n' "$notes" | grep -qE '^[[:space:]]*Scope change:[[:space:]]*[^<[:space:]]' && echo 1)")
   if ! printf '%s\n' "$notes" | awk '/^[[:space:]]*XL review:[[:space:]]*[^<[:space:]]/{a=0} /^[[:space:]]*user-accepted:[[:space:]]*[^<[:space:]]/{a=1} END{exit !a}'; then
     echo "$msg no 'user-accepted: <what>' notes line after the last 'XL review:' line (only the user accepts); R-XL, docs/agent/XL.md"; bad=1
   fi

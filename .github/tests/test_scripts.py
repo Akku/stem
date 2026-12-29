@@ -1427,6 +1427,46 @@ class XlMandate(SandboxRepo):
         self.review(self.LINE, f"{ok}\nXL review: other session, rework, sample unchanged, up to {self.head()}, pass"); self.assertEqual(self.one(), (0, ""))
         (self.repo / "late.py").write_text("a = 1\n"); self.assertEqual(self.one(), (0, "")); run(["git", "add", "late.py"], self.repo); self.refused(": late.py (review")
 
+    def test_a_later_sample_cannot_hide_an_earlier_one(self):
+        self.counter("echo 0"); first = self.LINE.replace("32/320, 1", "32/320, 9")
+        for later in ("3/3, 0", "32/320, 0", "64/320, 1"):
+            self.review(self.LINE, first + "\n" + self.LINE.replace("32/320, 1", later)); self.refused("is smaller than an earlier one")
+        self.review(self.LINE, first + "\n" + self.LINE.replace("32/320, 1", "320/320, 12")); self.assertEqual(self.one(), (0, ""))
+        self.review(self.LINE, first + "\nScope change: only part A (user, 2026-12-29)\n" + self.LINE.replace("32/320, 1", "10/40, 0")); self.assertEqual(self.one(), (0, ""))
+
+    def test_only_code_of_this_task_counts_as_rework(self):
+        self.counter("echo 0")
+        def change(name, msg, body="a = 1\n"): self.xl(1, "In Progress", "Alignment: x"); (self.repo / name).write_text(body); self.commit(msg); self.xl(1, "Done", self.OK)
+        change("x.py", "TASK-7: follow-up of TASK-1, other work"); change("y.py", "TASK-1.2: subtask"); change('say "hi".md', "TASK-1: text")
+        self.assertEqual(self.one(), (0, ""))
+        change("requirements.txt", "TASK-1: dependency", "x\n"); self.refused(": requirements.txt (review")
+        self.OK = self.OK.replace(self.LINE.split("up to ")[1], self.head() + ", pass"); self.LINE = self.OK.splitlines()[3]
+        self.xl(1, "Done", self.OK); self.assertEqual(self.one(), (0, ""))
+        run(["git", "mv", "x.py", "x.md"], self.repo); self.refused(": x.py (review"); run(["git", "mv", "x.md", "x.py"], self.repo)
+        change("z.py", 'Revert "TASK-1: something"'); self.refused(": z.py (review")
+
+    def conflict(self, into, other):
+        """Merges other into into with a conflict in app.py and leaves the merge open with the conflict resolved."""
+        run(["git", "checkout", "-q", into], self.repo); r = run(["git", "merge", "-q", other], self.repo); self.assertNotEqual(r.returncode, 0)
+        (self.repo / "app.py").write_text("merged\n"); run(["git", "add", "-A"], self.repo)
+
+    def test_merge_with_a_conflict_accepts_the_finished_task_in_both_directions(self):
+        (self.repo / "app.py").write_text("old\n"); self.counter("echo 0"); self.commit("Handoff"); base = run(["git", "branch", "--show-current"], self.repo).stdout.strip()
+        run(["git", "checkout", "-q", "-b", "xl"], self.repo); (self.repo / "app.py").write_text("xl\n"); self.commit("TASK-1: work")
+        self.xl(1, "Done", self.OK.replace(self.LINE.split("up to ")[1], self.head() + ", pass")); self.assertEqual(self.one(), (0, "")); self.commit("TASK-1: done")
+        run(["git", "checkout", "-q", "-b", "feature", base], self.repo); (self.repo / "app.py").write_text("feature\n"); self.commit("TASK-2: work")
+        self.conflict("feature", "xl"); self.assertEqual(self.one(), (0, "")); run(["git", "merge", "--abort"], self.repo)
+        self.conflict("xl", "feature"); self.assertEqual(self.one(), (0, ""))
+
+    def test_code_changed_only_in_a_merge_commit_and_a_lost_commit(self):
+        (self.repo / "app.py").write_text("old\n"); self.counter("echo 0"); self.commit("Handoff"); base = run(["git", "branch", "--show-current"], self.repo).stdout.strip()
+        run(["git", "checkout", "-q", "-b", "side"], self.repo); (self.repo / "app.py").write_text("side\n"); self.commit("TASK-2: work")
+        run(["git", "checkout", "-q", base], self.repo); (self.repo / "app.py").write_text("main\n"); self.commit("TASK-3: work"); reviewed = self.head()
+        self.conflict(base, "side"); self.commit("TASK-1: merge")
+        self.xl(1, "Done", self.OK.replace(self.LINE.split("up to ")[1], reviewed + ", pass")); self.refused(": app.py (review")
+        run(["git", "commit", "-q", "--amend", "-m", "TASK-1: merge, reworded"], self.repo); lost = run(["git", "rev-parse", "--short=10", "HEAD@{1}"], self.repo).stdout.strip()
+        self.xl(1, "Done", self.OK.replace(self.LINE.split("up to ")[1], lost + ", pass")); self.refused("after a rebase the reviewer confirms the new commit")
+
     def test_done_passes_with_everything_and_needs_a_plan_check(self):
         self.counter("echo 3 checked; echo 0; echo"); self.xl(1, "Done", self.OK); self.assertEqual(self.one(), (0, ""))
         self.xl(1, "Done", self.OK.replace("Plan check: ok\n", "")); self.refused("size-M/L/XL task Done without a 'Plan check:' line")
@@ -3793,6 +3833,30 @@ class AgentLogs(Sandbox):
         r = self.logs("root0000"); self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("Codex session root0000-1: 2 subagent(s), 1 finished, 1 cut off", r.stdout)
         self.assertIn("wrote: res/b.md\n", r.stdout, r.stdout[-300:]); self.assertIn("last answer: B done", r.stdout); self.assertNotIn("parent.md", r.stdout)
+
+        self.assertIn("range: not readable in Codex logs", r.stdout)
+
+    def test_codex_compressed_and_archived_logs(self):
+        arch = self.tmp / "x/archived_sessions"; arch.mkdir(parents=True)
+        self.codex("root0000-1", "", []); self.codex("kid10000-1", "root0000-1", [])
+        for p in (self.tmp / "x/sessions/2026/12/29").glob("*.jsonl"): p.rename(arch / p.name)
+        self.assertIn("1 subagent(s)", self.logs("root0000").stdout)
+        kid = next(arch.glob("*kid1*")); kid.with_name(kid.name + ".zst").write_text("x"); kid.unlink()
+        bin_ = self.tmp / "bin"; bin_.mkdir(); self.env["PATH"] = str(bin_); r = self.logs("root0000")
+        self.assertIn("0 subagent(s)", r.stdout); self.assertIn("1 compressed Codex log(s) not read", r.stderr)
+        fake = bin_ / "zstd"; meta = {"type": "session_meta", "payload": {"id": "kid10000-1", "source": {"subagent": {"thread_spawn": {"parent_thread_id": "root0000-1"}}}}}
+        fake.write_text("#!/bin/sh\necho '" + json.dumps(meta) + "'\n"); fake.chmod(0o755)
+        r = self.logs("root0000"); self.assertIn("1 subagent(s)", r.stdout); self.assertEqual(r.stderr, "")
+
+    def test_odd_records_failed_writes_and_control_characters(self):
+        denied = assistant("m", 1, content=[{"type": "tool_use", "id": "t1", "name": "Write", "input": {"file_path": "/r/denied.md"}}])
+        p = self.claude("odd", [self.user("cut \ud83d \u2192 emoji"), denied, self.user([{"type": "tool_result", "tool_use_id": "t1", "is_error": True}]),
+                                dict(self.user("x"), message={"id": {"a": 1}, "content": [3, None]}), assistant("m", 1, content=[{"type": "tool_use", "name": "SubagentHandback", "input": "text"}])])
+        lines = p.read_text().splitlines(); first = json.loads(lines[0]); first["timestamp"] = "\x1b]0;pwned\x07"
+        p.write_text("\n".join([json.dumps(first), "[" * 200000, *lines[1:]]) + "\n")
+        r = subprocess.run([sys.executable, str(SCRIPTS / "agent-logs.py"), self.SID], cwd=self.tmp, env=dict(os.environ, **self.env, PYTHONIOENCODING="cp1252"), capture_output=True)
+        out = r.stdout.decode("utf-8"); self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("\u2192 emoji", out); self.assertIn("wrote: nothing seen", out); self.assertNotIn("\x1b", out); self.assertNotIn("\x07", out)
 
     def test_unknown_ambiguous_and_bad_ids(self):
         r = self.logs(self.SID); self.assertEqual(r.returncode, 1); self.assertIn("no session", r.stderr)

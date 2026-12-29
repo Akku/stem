@@ -162,7 +162,7 @@ Stand laut eigener Dokumentation der Projekte, November 2026; diese Projekte än
 | `scripts/context-report.py` | Optionales Retro-Werkzeug (Claude Code): wohin der Kontext floss, längste Sitzungen; nur Zahlen |
 | `scripts/metrics-explorer.py` | Retro-Werkzeug: schreibt einen interaktiven Offline-HTML-Explorer für Kosten, Zeit, Tokens und Qualität (`.agent-logs/metrics-explorer.html`, Vorlage `metrics-explorer.html`); nur Zahlen und Task-Titel |
 | `scripts/context-check.py` | Claude-Code-Hook: warnt bei großem Kontext, dass eine neue Sitzung fällig ist |
-| `scripts/agent-logs.py` | Listet die Subagenten einer Sitzung aus den lokalen Protokollen von Claude Code und Codex: Auftrag, fertig oder abgebrochen, geschriebene Dateien; für die Übernahme eines XL-Tasks durch ein anderes Werkzeug oder Modell |
+| `scripts/agent-logs.py` | Listet die Subagenten einer Sitzung aus den lokalen Protokollen von Claude Code und Codex: Auftrag (nur Claude Code), fertig oder abgebrochen, geschriebene Dateien; für die Übernahme eines XL-Tasks durch ein anderes Werkzeug oder Modell |
 | `scripts/handoff-budget.py` | Handoff-Budget eines genehmigten Batches: wie viele automatische Sitzungswechsel noch erlaubt sind (`docs/agent/stem-config.json`) |
 | `scripts/handoff-leftovers.py` | Nach einem Handoff: trennt alte Reste von Dateien in Arbeit, entfernt gemergte, saubere, unbenutzte Agenten-Worktrees und -Branches |
 | `scripts/hooks/manifest.json`, `scripts/hooks-sync.py`, `scripts/hooklib.py`, `docs/agent/HOOKS.md` | Eine Quelle für die Hooks: Das Manifest nennt jeden Schutzmechanismus und seine Verdrahtung je Agent; der Generator schreibt die Konfigurationsdateien der Agenten und die Übersichtstabelle; der gemeinsame Leser verarbeitet die Hook-Eingaben der Agenten |

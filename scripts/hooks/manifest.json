@@ -23,7 +23,7 @@
       "id": "context-check",
       "script": "scripts/context-check.py",
       "purpose": "Notice when the context is large and a new session is due",
-      "fallback": "scripts/run.sh prints the notice after a run when the session log is found; else instruction: core rule 9",
+      "fallback": "outside Claude Code scripts/run.sh prints the notice after a run when the session log is found; without project hooks run `python3 scripts/context-check.py --auto`; else instruction: core rule 9",
       "no_hook_line": "No context warning: after a finished task batch, or when the user reports a large context (`/context`), offer the `handoff` skill and a new conversation (core rule 9).",
       "wiring": {
         "claude-code": [{"event": "UserPromptSubmit"}, {"event": "PostToolUse"}],
