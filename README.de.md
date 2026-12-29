@@ -149,7 +149,7 @@ Stand laut eigener Dokumentation der Projekte, November 2026; diese Projekte än
 | `.claude/skills/` | Skills: `retro`, `alignment`, `handoff`, `promote-learning`, `stem-update`, `port-check`; optionale Module (Auswahl beim Setup): `market-analysis`, `tron` |
 | `.agents/skills` | Verweis auf `.claude/skills/` für gemeinsame Codex-Skill-Quellen; Codex listet diese Skills nativ (automatisierter Testlauf) |
 | `dgpt.md`, `.deutschlandgpt/skills` | Adapter für DeutschlandGPT Code: Verweis auf `AGENTS.md` und auf `.claude/skills/` (ein echter Durchlauf) |
-| `.claude/agents/` | Agenten: `evaluator` (lesender Prüf-Agent für Tron-Läufe), `planner` (lesende Fragenrunde vor einem Lauf), `doctor` (lesende Diagnose einer festgefahrenen Aufgabe), `retro-analyst` (lesende Analyse eines beendeten Laufs), `ux-designer` (optionales Modul, für Projekte mit Oberfläche) |
+| `.claude/agents/` | Agenten: `seeker` (schlanker Agent für Recherche), `builder` (schlanker Agent für Umsetzung), `evaluator` (lesender Prüf-Agent für Tron-Läufe), `planner` (lesende Fragenrunde vor einem Lauf), `doctor` (lesende Diagnose einer festgefahrenen Aufgabe), `retro-analyst` (lesende Analyse eines beendeten Laufs), `ux-designer` (optionales Modul, für Projekte mit Oberfläche) |
 | `SETUP.md` | Einmalige Setup-Anleitung für den Agenten (wird nach dem Setup gelöscht) |
 | `AGENTS.md` | Gemeinsame Kernregeln (Codex & kompatible Tools) |
 | `CLAUDE.md` | Dünner Adapter, verweist auf `AGENTS.md` |
@@ -162,6 +162,7 @@ Stand laut eigener Dokumentation der Projekte, November 2026; diese Projekte än
 | `scripts/context-report.py` | Optionales Retro-Werkzeug (Claude Code): wohin der Kontext floss, längste Sitzungen; nur Zahlen |
 | `scripts/metrics-explorer.py` | Retro-Werkzeug: schreibt einen interaktiven Offline-HTML-Explorer für Kosten, Zeit, Tokens und Qualität (`.agent-logs/metrics-explorer.html`, Vorlage `metrics-explorer.html`); nur Zahlen und Task-Titel |
 | `scripts/context-check.py` | Claude-Code-Hook: warnt bei großem Kontext, dass eine neue Sitzung fällig ist |
+| `scripts/agent-logs.py` | Listet die Subagenten einer Sitzung aus den lokalen Protokollen von Claude Code und Codex: Auftrag, fertig oder abgebrochen, geschriebene Dateien; für die Übernahme eines XL-Tasks durch ein anderes Werkzeug oder Modell |
 | `scripts/handoff-budget.py` | Handoff-Budget eines genehmigten Batches: wie viele automatische Sitzungswechsel noch erlaubt sind (`docs/agent/stem-config.json`) |
 | `scripts/handoff-leftovers.py` | Nach einem Handoff: trennt alte Reste von Dateien in Arbeit, entfernt gemergte, saubere, unbenutzte Agenten-Worktrees und -Branches |
 | `scripts/hooks/manifest.json`, `scripts/hooks-sync.py`, `scripts/hooklib.py`, `docs/agent/HOOKS.md` | Eine Quelle für die Hooks: Das Manifest nennt jeden Schutzmechanismus und seine Verdrahtung je Agent; der Generator schreibt die Konfigurationsdateien der Agenten und die Übersichtstabelle; der gemeinsame Leser verarbeitet die Hook-Eingaben der Agenten |

@@ -165,6 +165,7 @@ def main():
             sid = os.environ.get("CODEX_THREAD_ID") or os.path.splitext(os.path.basename(path))[0]
         else:
             f = hooklib.fields(hooklib.read_input()); path, sid = f["transcript"], f["session"] or "x"; event = f["event"]
+            if f["subagent"]: return 0  # the log is the main session's: a notice here would tell the subagent to hand off and be missing in the main session
             if event == "PostToolUse":
                 if f["tool"] == "Bash": closed = newly_closed(f, sid)
                 if not closed and read_state(sid) == 2: return 0  # urgent notice already given: nothing more to say, skip the log read

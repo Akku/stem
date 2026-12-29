@@ -441,6 +441,16 @@ A coordinator does not research itself: it hands the question to a worker and ta
 
 For small mechanical changes, delegation may cost more than it saves.
 
+### Workers: `seeker` and `builder`
+
+Two lean agents in `.claude/agents/` for work that is delegated: `seeker` finds, collects and assesses; `builder` changes code or files. They start with their own short prompt, without the project instruction files, so they know only their brief.
+
+- **The brief names:** task and range, standard, files or sources to start from, output format, result file, what is out of scope. For `builder` also the code conventions that matter here, the affected tests and the safety limits.
+- **The caller keeps** the backlog, commits, session start, handoff and questions to the user, and checks every result.
+- **Keep the range small:** every call reads the agent's whole context again. Guide value: an agent ends below about 150k tokens; choose another value where the work needs it and say why.
+- Delegation stays the exception ("one agent first" above): for a small change the brief costs more than it saves.
+- Tools without such agents: a headless run or a subagent with the same prompt.
+
 Project agents live in `.claude/agents/<name>.md` (for example `ux-designer`, see `R-CONCEPT`); tools without agent support read the file as instructions for a subagent.
 <!-- RULE:R-DELEGATION:END -->
 

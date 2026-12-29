@@ -63,8 +63,45 @@ def xl_counter(tid):
     return "" if int(last) == 0 else f"the counter {script} reports {int(last)} open item(s)"
 
 
+TEXT = re.compile(r"^(backlog|docs/agent)/|\.(md|txt|rst|adoc)$", re.I)   # no rework in the sense of R-XL
+
+
+def xl_review(lines, tid):
+    """Problems of the 'XL review:' lines: sample size and failures, and code of this task changed after the reviewed commit."""
+    out = []
+    samples = [s for l in lines for s in re.findall(r"sample ([0-9]{1,9})/([0-9]{1,9}), ([0-9]{1,9}) failed", l)]
+    if not samples:
+        out.append("no 'XL review:' line names its 'sample <checked>/<total>, <failed> failed'")
+    else:
+        checked, total, failed = map(int, samples[-1])
+        need = min(total, max(10, (total + 9) // 10))
+        if checked > total or failed > checked:
+            out.append(f"the review sample {checked}/{total}, {failed} failed is impossible")
+        elif checked < need:
+            out.append(f"the review sample {checked}/{total} is too small (at least {need})")
+        elif checked < total and failed * 20 >= checked:
+            out.append(f"{failed} of {checked} sampled items failed (5 % or more): extend the sample or check every item")
+    commits = re.findall(r"up to ([0-9a-f]{7,40})(?![0-9A-Za-z])", lines[-1])
+    if not commits:
+        return out + ["the last 'XL review:' line names no reviewed commit ('up to <commit>')"]
+    sha = commits[-1]
+    if subprocess.run(["git", "merge-base", "--is-ancestor", sha, "HEAD"], capture_output=True).returncode:
+        return out + [f"the reviewed commit {sha} is not in the history of this branch"]
+    names = git("diff", "--cached", "--name-only", "-z").split("\0")
+    own = re.compile(r"(^|[^A-Za-z0-9-])" + re.escape(tid) + r"([^0-9]|$)", re.I)
+    for l in git("log", "--format=%H %s", f"{sha}..HEAD").splitlines():
+        commit, _, subject = l.partition(" ")
+        if own.search(subject):
+            names += git("diff-tree", "--no-commit-id", "--name-only", "-r", "-z", commit).split("\0")
+    code = sorted({n for n in names if n and not TEXT.search(n)}, key=os.fsencode)
+    if code:
+        more = f" and {len(code) - 1} more" if len(code) > 1 else ""
+        out.append(f"code changed after the reviewed commit {sha}: {code[0]}{more} (review these changes, then add a new 'XL review:' line)")
+    return out
+
+
 def xl_problems(path, text, tid):
-    """R-XL gates: In Progress needs the alignment line; the change to Done needs counter 0, the independent review and then the user's acceptance."""
+    """R-XL gates: In Progress needs the alignment line; the change to Done needs counter 0, the independent review (sample, no code changed after it) and then the user's acceptance."""
     m = re.search(r"<!-- SECTION:NOTES:BEGIN -->(.*?)<!-- SECTION:NOTES:END -->", text, re.S)
     notes = m.group(1) if m else ""
     if field(text, "status") == ST.active:   # with only two status names 'active' is the to-do status: no start gate possible
@@ -75,6 +112,8 @@ def xl_problems(path, text, tid):
     review = [x.start() for x in re.finditer(r"^[ \t]*XL review:[ \t]*[^<\s]", notes, re.M)]
     if not review:
         out.append("no 'XL review: <who>, <scope>, <result>' notes line (independent review)")
+    else:
+        out += xl_review(re.findall(r"^[ \t]*(XL review:[ \t]*[^<\s].*)$", notes, re.M), tid)
     if not re.search(r"^[ \t]*user-accepted:[ \t]*[^<\s]", notes[review[-1]:] if review else notes, re.M):
         out.append("no 'user-accepted: <what>' notes line" + (" after the last 'XL review:' line" if review else "") + " (only the user accepts)")
     return ["size-XL task Done but " + p for p in out]

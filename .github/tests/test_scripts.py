@@ -90,6 +90,12 @@ class ContextCheck(Sandbox):
         self.assertIn("CONTEXT NOTICE", hook())
         self.assertEqual(hook(), "")  # same size: no second notice
 
+    def test_silent_in_a_subagent_and_still_due_in_the_main_session(self):
+        t = self.tmp / "t.jsonl"; write_jsonl(t, [assistant("claude-sonnet-5-5", 10000), assistant("claude-sonnet-5-5", 210000)])
+        data = {"hook_event_name": "PostToolUse", "tool_name": "Bash", "transcript_path": str(t), "session_id": "sub"}
+        hook = lambda **extra: run([sys.executable, str(SCRIPTS / "context-check.py")], self.tmp, {"TMPDIR": str(self.tmp)}, stdin=json.dumps(dict(data, **extra))).stdout
+        self.assertEqual(hook(agent_id="a1", agent_type="seeker"), ""); self.assertIn("CONTEXT NOTICE", hook())
+
     def test_post_tool_use_delivers_json_context_once_per_level(self):
         t = self.tmp / "t.jsonl"; write_jsonl(t, [assistant("claude-sonnet-5-5", 10000), assistant("claude-sonnet-5-5", 140000)])
         hook = lambda: run([sys.executable, str(SCRIPTS / "context-check.py")], self.tmp, {"TMPDIR": str(self.tmp)}, stdin=json.dumps({"hook_event_name": "PostToolUse", "tool_name": "Bash", "transcript_path": str(t), "session_id": "pt"})).stdout
@@ -1326,11 +1332,14 @@ class RetroMetrics(SandboxRepo):
 
 class XlMandate(SandboxRepo):
     """TASK-641 (R-XL): start gate, done gate and session-start line of size-XL tasks; every gate case runs with and without python3."""
-    OK = "Alignment: 2026-12-26, 9 questions, delegated from none\nPlan check: ok\nevidence: run.sh t PASS x.log\nXL review: other session, full scope, pass\nuser-accepted: the product"
+    OK = "Alignment: 2026-12-26, 9 questions, delegated from none\nPlan check: ok\nevidence: run.sh t PASS x.log\nXL review: other session, full scope, sample 32/320, 1 failed, up to SHA, pass\nuser-accepted: the product"
 
     def setUp(self):
         super().setUp()
         self.xl(1, "To Do", ""); self.commit("TASK-1: created")
+        self.OK = self.OK.replace("SHA", self.head()); self.LINE = self.OK.splitlines()[3]
+
+    def head(self): return run(["git", "rev-parse", "--short=10", "HEAD"], self.repo).stdout.strip()
 
     def xl(self, n, status, notes, labels="labels:\n  - size-XL", plan="", title="T"):
         for old in (self.repo / "backlog/tasks").glob(f"task-{n} - *.md"): old.unlink()
@@ -1340,7 +1349,8 @@ class XlMandate(SandboxRepo):
 
     def counter(self, body, n=1, add=True):
         p = self.repo / f"scripts/local/remaining-task-{n}.sh"; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(body + "\n")
-        if add: run(["git", "add", "-A"], self.repo)
+        if add:   # a commit without the task ID: a counter staged or committed for the task after the review would count as rework
+            run(["git", "add", "-A"], self.repo); run(["git", "commit", "-q", "-m", "Handoff", "--", str(p.relative_to(self.repo))], self.repo)
 
     def check(self, *files):
         """Both implementations must agree; returns (exit code, output)."""
@@ -1383,7 +1393,7 @@ class XlMandate(SandboxRepo):
         self.counter("echo 5"); self.counter("echo 0", add=False); self.refused("has unstaged changes")
 
     def test_done_needs_the_independent_review(self):
-        self.counter("echo 0"); self.xl(1, "Done", self.OK.replace("XL review: other session, full scope, pass\n", ""))
+        self.counter("echo 0"); self.xl(1, "Done", self.OK.replace(self.LINE + "\n", ""))
         self.assertNotIn("user-accepted", self.refused("no 'XL review: <who>, <scope>, <result>' notes line"))
 
     def test_done_needs_the_users_acceptance_after_the_review(self):
@@ -1391,6 +1401,31 @@ class XlMandate(SandboxRepo):
         self.assertNotIn("no 'XL review", self.refused("no 'user-accepted: <what>' notes line"))
         self.xl(1, "Done", self.OK.replace("user-accepted: the product", "").replace("Plan check", "user-accepted: the mandate\nPlan check"))
         self.refused("after the last 'XL review:' line")
+
+    def review(self, old, new):
+        self.xl(1, "Done", self.OK.replace(old, new))
+
+    def test_the_review_sample_must_be_large_enough_and_pass(self):
+        self.counter("echo 0"); self.commit("Handoff")
+        for sample, needle in (("31/320, 0", "31/320 is too small (at least 32)"), ("9/40, 0", "too small (at least 10)"), ("7/8, 0", "too small (at least 8)"),
+                               ("32/320, 2", "2 of 32 sampled items failed"), ("20/200, 1", "1 of 20 sampled items failed"), ("33/32, 0", "impossible"), ("5/5, 6", "impossible")):
+            self.review("32/320, 1", sample); self.refused(needle)
+        for sample in ("32/320, 1", "21/200, 1", "8/8, 8", "320/320, 40", "010/040, 0", "0/0, 0"):
+            self.review("32/320, 1", sample); self.assertEqual(self.one(), (0, ""), sample)
+        self.review("sample 32/320, 1 failed, ", ""); self.refused("names its 'sample <checked>/<total>")
+
+    def test_code_after_the_reviewed_commit_needs_another_review(self):
+        self.counter("echo 0"); self.commit("Handoff"); old = self.head(); self.review(self.LINE, self.LINE.split(", up to")[0]); self.refused("names no reviewed commit")
+        self.review(self.LINE, self.LINE.split("up to")[0] + "up to 1234567890, pass"); self.refused("commit 1234567890 is not in the history")
+        ok = self.LINE.split("up to")[0] + f"up to {old}, pass"
+        (self.repo / "README.md").write_text("text\n"); (self.repo / "docs/agent").mkdir(parents=True, exist_ok=True); (self.repo / "docs/agent/review-lite.jsonl").write_text("{}\n")
+        def commit(msg): self.xl(1, "In Progress", "Alignment: x"); self.commit(msg); self.review(self.LINE, ok)   # a committed Done would switch the gate off
+        commit("TASK-1: text"); self.assertEqual(self.one(), (0, ""))
+        (self.repo / "other.py").write_text("a = 1\n"); commit("TASK-10, TASK-2: other work"); self.assertEqual(self.one(), (0, ""))
+        (self.repo / "ä b.py").write_text("a = 1\n"); (self.repo / "app.py").write_text("a = 1\n"); commit("TASK-3, TASK-1: rework")
+        self.refused(f"code changed after the reviewed commit {old}: app.py and 1 more")
+        self.review(self.LINE, f"{ok}\nXL review: other session, rework, sample unchanged, up to {self.head()}, pass"); self.assertEqual(self.one(), (0, ""))
+        (self.repo / "late.py").write_text("a = 1\n"); self.assertEqual(self.one(), (0, "")); run(["git", "add", "late.py"], self.repo); self.refused(": late.py (review")
 
     def test_done_passes_with_everything_and_needs_a_plan_check(self):
         self.counter("echo 3 checked; echo 0; echo"); self.xl(1, "Done", self.OK); self.assertEqual(self.one(), (0, ""))
@@ -1424,13 +1459,13 @@ class XlMandate(SandboxRepo):
         f.write_bytes(f.read_bytes().replace(b"\n", b"\r\n")); self.assertEqual(self.one("12.3"), (0, ""))
 
     def test_commit_hook_refuses_and_accepts(self):
-        run(["git", "config", "core.hooksPath", "scripts/githooks"], self.repo)
+        self.counter("cat backlog/n"); run(["git", "config", "core.hooksPath", "scripts/githooks"], self.repo)
         self.xl(1, "In Progress", ""); r = self.commit("TASK-1: start")
         self.assertNotEqual(r.returncode, 0); self.assertIn("Alignment", r.stderr)
         self.xl(1, "In Progress", self.OK.splitlines()[0]); self.assertEqual(self.commit("TASK-1: start").returncode, 0)
-        self.counter("echo 2"); self.xl(1, "Done", self.OK); r = self.commit("TASK-1: done")
+        self.xl(1, "Done", self.OK); (self.repo / "backlog/n").write_text("2\n"); r = self.commit("TASK-1: done")
         self.assertNotEqual(r.returncode, 0); self.assertIn("reports 2 open item(s)", r.stderr)
-        self.counter("echo 0"); r = self.commit("TASK-1: done"); self.assertEqual(r.returncode, 0, r.stderr)
+        (self.repo / "backlog/n").write_text("0\n"); r = self.commit("TASK-1: done"); self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_session_start_shows_the_last_remainder_of_active_mandates(self):
         self.xl(1, "In Progress", "Remaining: 90 (was 100); next: a\nx\nRemaining: 80 (was 90); next: block c", plan="Remaining: <n>")
@@ -3701,11 +3736,80 @@ class PrePush(SandboxRepo):
         self.assertNotEqual(r.returncode, 0); self.assertIn("deletes the branch", r.stderr)
 
 
+class AgentLogs(Sandbox):
+    """agent-logs.py (R-XL, taking over): state, range and written files of a session's subagents from Claude Code and Codex logs."""
+    SID = "aaaaaaaa-1111-2222-3333-444444444444"
+
+    def setUp(self):
+        super().setUp()
+        self.env = {"CLAUDE_CONFIG_DIR": str(self.tmp / "c"), "CODEX_HOME": str(self.tmp / "x"), "CODEX_THREAD_ID": "", "CLAUDE_CODE_SESSION_ID": ""}
+
+    def logs(self, *args): return run([sys.executable, str(SCRIPTS / "agent-logs.py"), *args], self.tmp, self.env)
+
+    def old(self, p): os.utime(p, (time.time() - 900,) * 2)
+
+    def claude(self, name, records, sid=SID, description=""):
+        d = self.tmp / "c/projects/-p" / sid / "subagents"; d.mkdir(parents=True, exist_ok=True); p = d / f"agent-{name}.jsonl"
+        write_jsonl(p, records); self.old(p)
+        if description: (d / f"agent-{name}.meta.json").write_text(json.dumps({"description": description}))
+        return p
+
+    def codex(self, i, parent, records, spawn=True):
+        d = self.tmp / "x/sessions/2026/12/29"; d.mkdir(parents=True, exist_ok=True); p = d / f"rollout-2026-12-29T10-00-00-{i}.jsonl"
+        src = "vscode" if not parent else {"subagent": {"thread_spawn": {"parent_thread_id": parent, "agent_path": "/root/" + i[:4]}} if spawn else "review"}
+        write_jsonl(p, [{"type": "session_meta", "timestamp": "2026-12-29T10:00:00Z", "payload": {"id": i, "forked_from_id": parent or None, "timestamp": "2026-12-29T10:00:00Z", "source": src}}, *records]); self.old(p)
+
+    @staticmethod
+    def user(content): return {"type": "user", "timestamp": "2026-12-29T10:00:00Z", "message": {"content": content}}
+
+    @staticmethod
+    def use(name, **inp): return [{"type": "tool_use", "name": name, "input": inp}]
+
+    def test_claude_states_ranges_and_files(self):
+        result = self.user([{"type": "tool_result", "content": "ok"}]); say = [{"type": "text", "text": "All\n\x1b[31mdone"}]
+        self.claude("done", [self.user("Range A"), assistant("m", 1, content=self.use("Write", file_path="/r/a.md")), result, assistant("m", 1, content=say)], description="Part A")
+        self.claude("hand", [self.user("Range B"), assistant("m", 1, content=self.use("SubagentHandback", message="Handed over")), result])
+        cut = self.claude("cut", [self.user([{"type": "text", "text": "Range C"}]), assistant("m", 1, content=self.use("Bash", command="python3 a.py 2>/dev/null > out/c.json; x=$((a>b.c))")), result])
+        cut.write_text(cut.read_text() + '{"type": "assist'); self.old(cut)   # half-written last line
+        self.claude("limit", [self.user("Range D"), assistant("m", 1, content=say), assistant("<synthetic>", 0, content=[{"type": "text", "text": "limit reached"}])])
+        self.claude("again", [self.user("Range E"), assistant("m", 1, content=say), self.user("go on")])
+        r = self.logs(self.SID); self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("5 subagent(s), 2 finished, 3 cut off", r.stdout)
+        blocks = {n: next(b for b in r.stdout.split("\n\n") if f"range: Range {n}" in b) for n in "ABCDE"}
+        self.assertIn("[finished] Part A (2 calls", blocks["A"]); self.assertIn("wrote: /r/a.md", blocks["A"]); self.assertIn("last answer: All [31mdone", blocks["A"])
+        self.assertIn("last answer: Handed over", blocks["B"])
+        self.assertIn("[cut off]", blocks["C"]); self.assertIn("wrote: out/c.json\n", blocks["C"]); self.assertIn("agent-cut.jsonl", blocks["C"])
+        self.assertIn("[cut off]", blocks["D"]); self.assertNotIn("limit reached", blocks["D"]); self.assertIn("[cut off]", blocks["E"])
+        self.assertLess(r.stdout.index("Range C"), r.stdout.index("Range A"))   # open work first
+        os.utime(cut); self.assertIn("1 active?", self.logs(self.SID[:8]).stdout)
+
+    def test_codex_parent_reference_and_nested_agents(self):
+        ev = lambda k, **p: {"type": "event_msg", "timestamp": "2026-12-29T10:01:00Z", "payload": dict(p, type=k)}
+        born = 1798538400   # 2026-12-29T10:00:00Z; a fork copies its parent's turns with new timestamps, only started_at stays
+        copied = [ev("task_started", started_at=born - 40), ev("custom_tool_call", input="*** Add File: parent.md\n"), ev("turn_aborted")]
+        patch = ev("custom_tool_call", input="*** Begin Patch\n*** Add File: res/b.md\n+x")
+        self.codex("root0000-1", "", []); self.codex("kid10000-1", "root0000-1", [*copied, ev("task_started", started_at=born), patch, ev("task_complete", last_agent_message="B done")])
+        self.codex("kid20000-1", "kid10000-1", [ev("task_started")]); self.codex("kid30000-1", "root0000-1", [], spawn=False); self.codex("other000-1", "zzz", [])
+        r = self.logs("root0000"); self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("Codex session root0000-1: 2 subagent(s), 1 finished, 1 cut off", r.stdout)
+        self.assertIn("wrote: res/b.md\n", r.stdout, r.stdout[-300:]); self.assertIn("last answer: B done", r.stdout); self.assertNotIn("parent.md", r.stdout)
+
+    def test_unknown_ambiguous_and_bad_ids(self):
+        r = self.logs(self.SID); self.assertEqual(r.returncode, 1); self.assertIn("no session", r.stderr)
+        self.claude("a", [self.user("x")]); self.claude("b", [self.user("x")], sid=self.SID[:-1] + "5")
+        r = self.logs("aaaaaaaa"); self.assertEqual(r.returncode, 1); self.assertIn("matches 2 sessions", r.stderr)
+        for bad in ((), ("../../etc",), ("*" * 9,), ("short",)): self.assertEqual(self.logs(*bad).returncode, 1)
+
+    def test_own_id(self):
+        self.assertEqual(self.logs("--id").returncode, 1); self.env["CLAUDE_CODE_SESSION_ID"] = "s1"; self.assertEqual(self.logs("--id").stdout, "s1\n")
+        self.env["CODEX_THREAD_ID"] = "t1"; self.assertEqual(self.logs("--id").stdout, "t1\n")
+
+
 class RunWrapperContextNotice(Sandbox):
     """run.sh prints the context notice when the agent's session log is findable, and nothing otherwise."""
-    def runsh(self, tokens):
+    def runsh(self, tokens, claudecode=""):
         work = self.tmp / "work"; work.mkdir(exist_ok=True); conf = self.tmp / "claude"
-        env = {"AGENT_LOG_DIR": str(self.tmp / "logs"), "TMPDIR": str(self.tmp / "t"), "CLAUDE_CONFIG_DIR": str(conf), "CODEX_THREAD_ID": ""}
+        env = {"AGENT_LOG_DIR": str(self.tmp / "logs"), "TMPDIR": str(self.tmp / "t"), "CLAUDE_CONFIG_DIR": str(conf), "CODEX_THREAD_ID": "", "CLAUDECODE": claudecode}
         if tokens:
             d = conf / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(work.resolve())); d.mkdir(parents=True, exist_ok=True)
             write_jsonl(d / "sess1.jsonl", [assistant("claude-sonnet-5-5", 10000), assistant("claude-sonnet-5-5", tokens)])
@@ -3722,6 +3826,10 @@ class RunWrapperContextNotice(Sandbox):
         self.assertNotIn("CONTEXT NOTICE", self.runsh(90000).stdout)  # again only after +30k, like the hook
         f = run(["bash", str(SCRIPTS / "run.sh"), "x", "false"], self.tmp, {"AGENT_LOG_DIR": str(self.tmp / "logs")})
         self.assertEqual(f.returncode, 1)
+
+    def test_silent_in_claude_code_where_the_hook_covers_the_main_session(self):
+        r = self.runsh(140000, "1"); self.assertIn("status: PASS", r.stdout); self.assertNotIn("CONTEXT", r.stdout)
+        self.assertIn("CONTEXT NOTICE (run.sh)", self.runsh(140000).stdout)   # and the notice was not used up
 
     def test_notice_only_mode_is_silent_without_a_log(self):
         r = run([sys.executable, str(SCRIPTS / "context-check.py"), "--auto", "--notice-only"], self.tmp, {"CLAUDE_CONFIG_DIR": str(self.tmp / "none"), "CODEX_THREAD_ID": ""})

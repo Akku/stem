@@ -154,7 +154,7 @@ Based on each project's own documentation as of November 2026; these projects ch
 | `.claude/skills/` | Skills: `retro`, `alignment`, `handoff`, `promote-learning`, `stem-update`, `port-check`; optional modules (chosen in setup): `market-analysis`, `tron` |
 | `.agents/skills` | Link to `.claude/skills/` for shared Codex skill sources; Codex lists these skills natively (automated probe) |
 | `dgpt.md`, `.deutschlandgpt/skills` | Adapter for DeutschlandGPT Code: pointer to `AGENTS.md` and link to `.claude/skills/` (one real run) |
-| `.claude/agents/` | Agents: `evaluator` (read-only judge of Tron mode runs), `planner` (read-only question sweep before a run), `doctor` (read-only diagnosis of a stalled task), `retro-analyst` (read-only analysis of a finished run), `ux-designer` (optional module, for projects with a UI) |
+| `.claude/agents/` | Agents: `seeker` (lean worker for research), `builder` (lean worker for implementation), `evaluator` (read-only judge of Tron mode runs), `planner` (read-only question sweep before a run), `doctor` (read-only diagnosis of a stalled task), `retro-analyst` (read-only analysis of a finished run), `ux-designer` (optional module, for projects with a UI) |
 | `scripts/githooks/pre-commit`, `pre-push` | Guards for every agent: no confidential source documents or common secrets in a commit; no force push or remote branch deletion (activated during setup) |
 | `STEM_VERSION`, `CHANGELOG.md` | STEM version this project is based on; what changed per version |
 | `.claude/settings.json` | Claude Code: safe commands pre-approved, session-start hook |
@@ -164,6 +164,7 @@ Based on each project's own documentation as of November 2026; these projects ch
 | `scripts/context-report.py` | Optional retro tool (Claude Code): where the context went, longest sessions; numbers only |
 | `scripts/metrics-explorer.py` | Retro tool: writes an offline interactive HTML explorer of cost, time, tokens and quality (`.agent-logs/metrics-explorer.html`, template `metrics-explorer.html`); keeps per-session numbers in `docs/agent/metrics-history.json` (commit it); numbers and task titles only |
 | `scripts/context-check.py` | Claude Code hook: warns when the context is large and a new session is due |
+| `scripts/agent-logs.py` | Lists the subagents of a session from the local Claude Code and Codex logs: range, finished or cut off, written files; for taking over an XL task from another tool or model |
 | `scripts/handoff-budget.py` | Handoff budget of an approved batch: how many automatic session switches remain (`docs/agent/stem-config.json`) |
 | `scripts/handoff-leftovers.py` | After a handoff: tells old leftovers from files in use, removes merged, clean, idle agent worktrees and branches |
 | `scripts/hooks/manifest.json`, `scripts/hooks-sync.py`, `scripts/hooklib.py`, `docs/agent/HOOKS.md` | One source for the hooks: the manifest names every guard and its wiring per agent; the generator writes the agents' config files and the support table; the shared reader handles each agent's hook input |

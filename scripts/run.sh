@@ -53,8 +53,9 @@ if [ "$code" -ne 0 ]; then
 fi
 record "$status" "$code" "${wall:-$dur}" "${user:-0}" "${sys:-0}"
 # Context notice (R-BATCHING) for agents without a prompt hook and inside batches: silent unless the agent's session log is found and the context is large.
+# Not in Claude Code: its hook covers the main session, and here a subagent (whose log this is not) cannot be told apart.
 cc="$(dirname "$0")/context-check.py"
-[ -f "$cc" ] && command -v python3 >/dev/null 2>&1 && { python3 "$cc" --auto --notice-only 2>/dev/null || true; }
+[ -z "${CLAUDECODE:-}" ] && [ -f "$cc" ] && command -v python3 >/dev/null 2>&1 && { python3 "$cc" --auto --notice-only 2>/dev/null || true; }
 keep=${AGENT_LOG_KEEP_DAYS:-30}
 if [ -n "$root" ] && [ "$logdir" = "$root/.agent-logs" ] && [ "$keep" -gt 0 ] 2>/dev/null; then
   refs=(); for r in "$root/backlog" "$root/docs"; do [ -e "$r" ] && refs+=("$r"); done

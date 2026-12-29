@@ -8,7 +8,8 @@ If TODO: follow `SETUP.md` first (when the user asks to set up; otherwise ask on
 **AC profile:** TODO  <!-- retro topic `ac-profile` sets light|standard|strict (docs/agent/AC_PROFILES.md); new tasks follow it, until then every AC must be checkable -->
 
 ## Session start
-Before substantive work, check whether this conversation already holds this project's session-start output with `## handoff` (from a startup hook or a tool call). If not (e.g. no hook, Cloud), run `bash scripts/session-start.sh` from the repository root and read it. Once per project per conversation; keep that fact and the handoff context in compaction summaries. A workspace marker is no proof; do not replay history. Started above the checkout: read the selected project's `AGENTS.md` first.
+Subagents skip this section: their brief is their context.
+Before other work, check whether this conversation already holds this project's session-start output with `## handoff` (hook or tool call). If not, run `bash scripts/session-start.sh` from the repository root and read it. Once per project per conversation; keep that and the handoff context in compaction summaries. A workspace marker is no proof; do not replay history. Started above the checkout: read the selected project's `AGENTS.md` first.
 
 **Communication** (messages to the user):
 - Explain technically what changed, why and what comes next; name files, commands and trade-offs; not every tool call. After each phase (setup step, finished task, session end) summarize it. Ask questions with options and a recommendation; an open question is recorded at once as a draft task (`R-BATCHING`). The user's own instructions override this.
@@ -16,7 +17,7 @@ Before substantive work, check whether this conversation already holds this proj
 - **Code the user must run** (you may not or should not run it): show it complete, ready to paste in a fenced code block. **Whenever a draft is named in a message, link it** (clickable; where links do not work the full path). **Draft content is in the user's language** (not English). After the decision record the result and archive the draft.
 
 **Skills** (`.claude/skills/<name>/SKILL.md`; other tools read the file): `retro`, `alignment`, `handoff`, `promote-learning`, `stem-update`, `port-check`; optional skills (`market-analysis`, `tron`) are listed by the tools themselves while active.
-**Modules:** optional functions (on or off, off ones stay findable): `docs/agent/modules/INDEX.md`; switch with `python3 scripts/module.py`.
+**Modules:** optional functions (off ones stay findable): `docs/agent/modules/INDEX.md`; switch with `python3 scripts/module.py`.
 
 ## Core rules (full text by ID: `docs/agent/OPERATING_MODEL.md`)
 1. **Task first** (`R-LIFECYCLE`): every change is a Backlog.md task (label `size-S|M|L|XL` at creation, `R-LIFECYCLE` 1.2): task → plan → implement → verify → evidence → done. Tasks you, a retro or Tron create say the effect for the user (`R-LIFECYCLE` 1.1). Use the `backlog` CLI only (`R-BACKLOG`); unknown command: `backlog <cmd> --help`; the long `backlog instructions <guide>` texts only when `--help` does not answer, never by default.

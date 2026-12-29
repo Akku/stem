@@ -4,7 +4,8 @@ Used by context-check.py, large-read-warn.py, deny-guard.py, detach-reminder.py,
 fixed here once. Wiring per agent: scripts/hooks/manifest.json (generator: scripts/hooks-sync.py).
 
   read_input()            hook JSON from stdin as a dict ({} on a terminal, on bad input, or when nothing arrives in time)
-  fields(data)            the same names for every agent: agent, event, model, session, transcript, cwd, tool, command, file, ranged
+  fields(data)            the same names for every agent: agent, event, model, session, transcript, cwd, tool, command, file, ranged,
+                          subagent (its ID; Claude Code sends the main session's transcript and session with it)
   emit_context(event, m)  print a note for the model in the form the event accepts (plain text or JSON)
   emit_deny(reason)       PreToolUse: refuse the tool call
   config(key, default)    project choices from docs/agent/stem-config.json (set at setup; hook files are never edited for them)
@@ -58,6 +59,7 @@ def fields(data, env=None):
         "event": str(data.get("hook_event_name") or ""),
         "model": str(data.get("model") or data.get("to_model") or ""),
         "session": str(data.get("session_id") or ""),
+        "subagent": str(data.get("agent_id") or ""),
         "transcript": str(data.get("transcript_path") or ""),
         "cwd": str(data.get("cwd") or ""),
         "tool": "Bash" if tool in ("Bash", "shell", "local_shell", "exec_command", "unified_exec") else tool,

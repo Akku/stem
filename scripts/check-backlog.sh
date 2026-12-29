@@ -32,6 +32,30 @@ xl_was_done() {  # HEAD already holds this task (by ID: a retitled task has a ne
   done < <(git -c core.quotePath=false ls-tree -r --name-only HEAD backlog/tasks backlog/completed backlog/archive/tasks 2>/dev/null)
   return 1
 }
+xl_review_shell() {  # ID, 'XL review:' lines on stdin; same gates and texts as xl_review in check-backlog-done.py; prints one problem per line
+  local lines s c t f need sha pat code n h subject; lines=$(cat)
+  s=$(printf '%s\n' "$lines" | grep -oE 'sample [0-9]{1,9}/[0-9]{1,9}, [0-9]{1,9} failed' | tail -1)
+  if [ -z "$s" ]; then echo "no 'XL review:' line names its 'sample <checked>/<total>, <failed> failed'"
+  else
+    s=${s#sample }; c=$((10#${s%%/*})); s=${s#*/}; t=$((10#${s%%,*})); s=${s#*, }; f=$((10#${s%% *}))
+    need=$(((t + 9) / 10)); [ "$need" -ge 10 ] || need=10; [ "$need" -le "$t" ] || need=$t
+    if [ "$c" -gt "$t" ] || [ "$f" -gt "$c" ]; then echo "the review sample $c/$t, $f failed is impossible"
+    elif [ "$c" -lt "$need" ]; then echo "the review sample $c/$t is too small (at least $need)"
+    elif [ "$c" -lt "$t" ] && [ $((f * 20)) -ge "$c" ]; then echo "$f of $c sampled items failed (5 % or more): extend the sample or check every item"; fi
+  fi
+  sha=$(printf '%s\n' "$lines" | tail -1 | grep -oE 'up to [0-9a-f]{7,40}([^0-9A-Za-z]|$)' | tail -1 | sed -E 's/^up to ([0-9a-f]+).*/\1/')
+  if [ -z "$sha" ]; then echo "the last 'XL review:' line names no reviewed commit ('up to <commit>')"; return; fi
+  if ! git merge-base --is-ancestor "$sha" HEAD 2>/dev/null; then echo "the reviewed commit $sha is not in the history of this branch"; return; fi
+  pat="(^|[^A-Za-z0-9-])$(printf %s "$1" | sed 's/\./\\./g')([^0-9]|\$)"
+  code=$({ git -c core.quotePath=false diff --cached --name-only
+    git log --format='%H %s' "$sha..HEAD" | while read -r h subject; do
+      printf '%s\n' "$subject" | grep -qiE "$pat" && git -c core.quotePath=false diff-tree --no-commit-id --name-only -r "$h"
+    done; } | grep -v '^$' | grep -viE '^(backlog|docs/agent)/|\.(md|txt|rst|adoc)$' | LC_ALL=C sort -u)
+  if [ -n "$code" ]; then
+    n=$(printf '%s\n' "$code" | wc -l | tr -d ' '); if [ "$n" -gt 1 ]; then n=" and $((n - 1)) more"; else n=""; fi
+    echo "code changed after the reviewed commit $sha: $(printf '%s\n' "$code" | head -1)$n (review these changes, then add a new 'XL review:' line)"
+  fi
+}
 xl_checks_shell() {  # FILE ID STATUS; same gates and texts as xl_problems in check-backlog-done.py (without its time limit)
   local s out rc last notes msg; notes=$(notes_of "$1"); msg="$2: size-XL task Done but"
   if [ "$3" = "$ST_ACTIVE" ]; then
@@ -53,7 +77,11 @@ xl_checks_shell() {  # FILE ID STATUS; same gates and texts as xl_problems in ch
   if ! printf '%s\n' "$notes" | grep -qE '^[[:space:]]*XL review:[[:space:]]*[^<[:space:]]'; then
     echo "$msg no 'XL review: <who>, <scope>, <result>' notes line (independent review); R-XL, docs/agent/XL.md"; bad=1
     printf '%s\n' "$notes" | grep -qE '^[[:space:]]*user-accepted:[[:space:]]*[^<[:space:]]' || { echo "$msg no 'user-accepted: <what>' notes line (only the user accepts); R-XL, docs/agent/XL.md"; bad=1; }
-  elif ! printf '%s\n' "$notes" | awk '/^[[:space:]]*XL review:[[:space:]]*[^<[:space:]]/{a=0} /^[[:space:]]*user-accepted:[[:space:]]*[^<[:space:]]/{a=1} END{exit !a}'; then
+    return
+  fi
+  while IFS= read -r out; do [ -z "$out" ] || { echo "$msg $out; R-XL, docs/agent/XL.md"; bad=1; }
+  done < <(printf '%s\n' "$notes" | tr -d '\r' | grep -E '^[[:space:]]*XL review:[[:space:]]*[^<[:space:]]' | xl_review_shell "$2")
+  if ! printf '%s\n' "$notes" | awk '/^[[:space:]]*XL review:[[:space:]]*[^<[:space:]]/{a=0} /^[[:space:]]*user-accepted:[[:space:]]*[^<[:space:]]/{a=1} END{exit !a}'; then
     echo "$msg no 'user-accepted: <what>' notes line after the last 'XL review:' line (only the user accepts); R-XL, docs/agent/XL.md"; bad=1
   fi
 }
