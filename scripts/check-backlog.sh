@@ -34,18 +34,20 @@ xl_was_done() {  # HEAD, or the branch being merged, already holds this task (by
   done
   return 1
 }
-xl_review_shell() {  # ID, 1 when the scope changed, 'XL review:' lines on stdin; same gates and texts as xl_review in check-backlog-done.py; prints one problem per line
-  local lines all s c t f mc=0 mt=0 mf=0 need sha pat code n h subject; lines=$(cat)
-  all=$(printf '%s\n' "$lines" | grep -oE 'sample [0-9]{1,9}/[0-9]{1,9}, [0-9]{1,9} failed')
-  if [ -z "$all" ]; then echo "no 'XL review:' line names its 'sample <checked>/<total>, <failed> failed'"
+xl_review_shell() {  # ID; 'XL review:' and 'Scope change:' lines on stdin; same gates and texts as xl_review in check-backlog-done.py; prints one problem per line
+  local lines all s c t f mc=0 mt=0 mf=0 recent=0 need sha pat code n h subject; lines=$(cat)
+  all=$(printf '%s\n' "$lines" | grep -oE '^[[:space:]]*Scope change:|sample [0-9]{1,9}/[0-9]{1,9}, [0-9]{1,9} failed')
+  lines=$(printf '%s\n' "$lines" | grep -E '^[[:space:]]*XL review:')
+  if ! printf '%s\n' "$all" | grep -q '^sample'; then echo "no 'XL review:' line names its 'sample <checked>/<total>, <failed> failed'"
   else
-    while IFS= read -r s; do   # the last line counts, the largest values show whether something was dropped
+    while IFS= read -r s; do   # the last sample counts, the largest values since the last scope change show whether something was dropped
+      case $s in *"Scope change:") mc=0; mt=0; mf=0; recent=0; continue ;; esac; recent=1
       s=${s#sample }; c=$((10#${s%%/*})); s=${s#*/}; t=$((10#${s%%,*})); s=${s#*, }; f=$((10#${s%% *}))
       [ "$c" -le "$mc" ] || mc=$c; [ "$t" -le "$mt" ] || mt=$t; [ "$f" -le "$mf" ] || mf=$f
     done <<< "$all"
     need=$(((t + 9) / 10)); [ "$need" -ge 10 ] || need=10; [ "$need" -le "$t" ] || need=$t
     if [ "$c" -gt "$t" ] || [ "$f" -gt "$c" ]; then echo "the review sample $c/$t, $f failed is impossible"
-    elif [ "$2" != 1 ] && [ "$c/$t/$f" != "$mc/$mt/$mf" ]; then echo "the last review sample $c/$t, $f failed is smaller than an earlier one: count everything checked so far, failed items stay counted (rework only: 'sample unchanged')"
+    elif [ "$recent" = 1 ] && [ "$c/$t/$f" != "$mc/$mt/$mf" ]; then echo "the last review sample $c/$t, $f failed is smaller than an earlier one: count everything checked so far, failed items stay counted (rework only: 'sample unchanged')"
     elif [ "$c" -lt "$need" ]; then echo "the review sample $c/$t is too small (at least $need)"
     elif [ "$c" -lt "$t" ] && [ $((f * 20)) -ge "$c" ]; then echo "$f of $c sampled items failed (5 % or more): extend the sample or check every item"; fi
   fi
@@ -55,7 +57,8 @@ xl_review_shell() {  # ID, 1 when the scope changed, 'XL review:' lines on stdin
   pat="(^|[^A-Za-z0-9-])$(printf %s "$1" | sed 's/\./\\./g')([^0-9.]|\$)"
   code=$({ git diff --cached --no-renames --name-only -z
     git log --format='%H %s' "$sha..HEAD" | while read -r h subject; do
-      printf '%s\n' "${subject%%:*}" | grep -qiE "$pat" && git diff-tree --cc --no-commit-id --name-only -r -z "$h"
+      printf '%s\n' "${subject%%:*}" | grep -qiE "$pat" && {   # a merge: only what was resolved by hand
+        git show --remerge-diff --no-renames --format= --name-only -z "$h" 2>/dev/null || git diff-tree --cc --no-commit-id --name-only -r -z "$h"; }
     done; } | tr '\0' '\n' | awk 'NF { l = tolower($0) }
       NF && (l !~ /^(backlog|docs\/agent)\/|\.(md|txt|rst|adoc)$/ || l ~ /(^|\/)((requirements|constraints)[^\/]*|cmakelists)\.txt$/)' | LC_ALL=C sort -u)
   if [ -n "$code" ]; then
@@ -87,7 +90,7 @@ xl_checks_shell() {  # FILE ID STATUS; same gates and texts as xl_problems in ch
     return
   fi
   while IFS= read -r out; do [ -z "$out" ] || { echo "$msg $out; R-XL, docs/agent/XL.md"; bad=1; }
-  done < <(printf '%s\n' "$notes" | tr -d '\r' | grep -E '^[[:space:]]*XL review:[[:space:]]*[^<[:space:]]' | xl_review_shell "$2" "$(printf '%s\n' "$notes" | grep -qE '^[[:space:]]*Scope change:[[:space:]]*[^<[:space:]]' && echo 1)")
+  done < <(printf '%s\n' "$notes" | tr -d '\r' | grep -E '^[[:space:]]*(XL review|Scope change):[[:space:]]*[^<[:space:]]' | xl_review_shell "$2")
   if ! printf '%s\n' "$notes" | awk '/^[[:space:]]*XL review:[[:space:]]*[^<[:space:]]/{a=0} /^[[:space:]]*user-accepted:[[:space:]]*[^<[:space:]]/{a=1} END{exit !a}'; then
     echo "$msg no 'user-accepted: <what>' notes line after the last 'XL review:' line (only the user accepts); R-XL, docs/agent/XL.md"; bad=1
   fi

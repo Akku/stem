@@ -1433,6 +1433,8 @@ class XlMandate(SandboxRepo):
             self.review(self.LINE, first + "\n" + self.LINE.replace("32/320, 1", later)); self.refused("is smaller than an earlier one")
         self.review(self.LINE, first + "\n" + self.LINE.replace("32/320, 1", "320/320, 12")); self.assertEqual(self.one(), (0, ""))
         self.review(self.LINE, first + "\nScope change: only part A (user, 2026-12-29)\n" + self.LINE.replace("32/320, 1", "10/40, 0")); self.assertEqual(self.one(), (0, ""))
+        self.review(self.LINE, "Scope change: only part A (user, 2026-12-01)\n" + first + "\n" + self.LINE.replace("32/320, 1", "3/3, 0")); self.refused("is smaller than an earlier one")
+        self.review(self.LINE, self.LINE + "\nScope change: only part A (user, 2026-12-29)"); self.assertEqual(self.one(), (0, ""))
 
     def test_only_code_of_this_task_counts_as_rework(self):
         self.counter("echo 0")
@@ -1457,6 +1459,15 @@ class XlMandate(SandboxRepo):
         run(["git", "checkout", "-q", "-b", "feature", base], self.repo); (self.repo / "app.py").write_text("feature\n"); self.commit("TASK-2: work")
         self.conflict("feature", "xl"); self.assertEqual(self.one(), (0, "")); run(["git", "merge", "--abort"], self.repo)
         self.conflict("xl", "feature"); self.assertEqual(self.one(), (0, ""))
+
+    def test_clean_merge_after_the_review_is_no_rework(self):
+        lines = [f"{i}\n" for i in range(20)]; f = self.repo / "app.py"; f.write_text("".join(lines)); self.counter("echo 0"); self.commit("Handoff")
+        base = run(["git", "branch", "--show-current"], self.repo).stdout.strip()
+        run(["git", "checkout", "-q", "-b", "task-1"], self.repo); f.write_text("".join(["a\n", *lines[1:]])); self.commit("TASK-1: work"); reviewed = self.head()
+        run(["git", "checkout", "-q", base], self.repo); f.write_text("".join([*lines[:-1], "z\n"])); self.commit("TASK-2: work")
+        run(["git", "checkout", "-q", "task-1"], self.repo); r = run(["git", "merge", "-q", "--no-edit", base], self.repo); self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("into task-1", run(["git", "log", "-1", "--format=%s"], self.repo).stdout)
+        self.xl(1, "Done", self.OK.replace(self.LINE.split("up to ")[1], reviewed + ", pass")); self.assertEqual(self.one(), (0, ""))
 
     def test_code_changed_only_in_a_merge_commit_and_a_lost_commit(self):
         (self.repo / "app.py").write_text("old\n"); self.counter("echo 0"); self.commit("Handoff"); base = run(["git", "branch", "--show-current"], self.repo).stdout.strip()
@@ -3850,6 +3861,9 @@ class AgentLogs(Sandbox):
 
     def test_odd_records_failed_writes_and_control_characters(self):
         denied = assistant("m", 1, content=[{"type": "tool_use", "id": "t1", "name": "Write", "input": {"file_path": "/r/denied.md"}}])
+        self.claude("red", [self.user("Range R"), assistant("m", 1, content=[{"type": "tool_use", "id": "t2", "name": "Bash", "input": {"command": "pytest > res/out.txt"}}]),
+                            self.user([{"type": "tool_result", "tool_use_id": "t2", "is_error": True, "content": "Exit code 1"}])])
+        self.assertIn("wrote: res/out.txt", self.logs(self.SID).stdout)   # the command ran, only its result was red
         p = self.claude("odd", [self.user("cut \ud83d \u2192 emoji"), denied, self.user([{"type": "tool_result", "tool_use_id": "t1", "is_error": True}]),
                                 dict(self.user("x"), message={"id": {"a": 1}, "content": [3, None]}), assistant("m", 1, content=[{"type": "tool_use", "name": "SubagentHandback", "input": "text"}])])
         lines = p.read_text().splitlines(); first = json.loads(lines[0]); first["timestamp"] = "\x1b]0;pwned\x07"

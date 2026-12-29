@@ -68,19 +68,28 @@ TEXT = re.compile(r"^(backlog|docs/agent)/|\.(md|txt|rst|adoc)$", re.I)   # no r
 NOT_TEXT = re.compile(r"(^|/)((requirements|constraints)[^/]*|CMakeLists)\.txt$", re.I)
 
 
-def xl_review(lines, tid, scope_changed):
-    """Problems of the 'XL review:' lines: sample size and failures, and code of this task changed after the reviewed commit."""
+def changed_by(commit):
+    """Files a commit changed; for a merge only what was resolved by hand (Git before 2.35: every file that differs from all parents)."""
+    r = subprocess.run(["git", "show", "--remerge-diff", "--no-renames", "--format=", "--name-only", "-z", commit], capture_output=True, text=True, errors="replace")
+    return (r.stdout if r.returncode == 0 else git("diff-tree", "--cc", "--no-commit-id", "--name-only", "-r", "-z", commit)).split("\0")
+
+
+def xl_review(lines, tid):
+    """Problems of the 'XL review:' lines (lines also holds the 'Scope change:' lines between them): sample size and failures, and code of this task changed after the reviewed commit."""
     out = []
+    scope = max([i for i, l in enumerate(lines) if l.startswith("Scope change:")], default=-1)
+    recent = len([1 for l in lines[scope + 1:] for _ in re.findall(r"sample [0-9]{1,9}/[0-9]{1,9}, [0-9]{1,9} failed", l)])   # samples since the last scope change
+    lines = [l for l in lines if l.startswith("XL review:")]
     samples = [s for l in lines for s in re.findall(r"sample ([0-9]{1,9})/([0-9]{1,9}), ([0-9]{1,9}) failed", l)]
     if not samples:
         out.append("no 'XL review:' line names its 'sample <checked>/<total>, <failed> failed'")
     else:
         checked, total, failed = map(int, samples[-1])
-        most = [max(int(s[i]) for s in samples) for i in range(3)]
+        most = [max(int(s[i]) for s in samples[-recent:]) for i in range(3)]
         need = min(total, max(10, (total + 9) // 10))
         if checked > total or failed > checked:
             out.append(f"the review sample {checked}/{total}, {failed} failed is impossible")
-        elif not scope_changed and [checked, total, failed] != most:
+        elif recent and [checked, total, failed] != most:
             out.append(f"the last review sample {checked}/{total}, {failed} failed is smaller than an earlier one: count everything checked so far, failed items stay counted (rework only: 'sample unchanged')")
         elif checked < need:
             out.append(f"the review sample {checked}/{total} is too small (at least {need})")
@@ -97,7 +106,7 @@ def xl_review(lines, tid, scope_changed):
     for l in git("log", "--format=%H %s", f"{sha}..HEAD").splitlines():
         commit, _, subject = l.partition(" ")
         if own.search(subject.split(":")[0]):
-            names += git("diff-tree", "--cc", "--no-commit-id", "--name-only", "-r", "-z", commit).split("\0")
+            names += changed_by(commit)
     code = sorted({n for n in names if n and (not TEXT.search(n) or NOT_TEXT.search(n))}, key=os.fsencode)
     if code:
         more = f" and {len(code) - 1} more" if len(code) > 1 else ""
@@ -118,7 +127,7 @@ def xl_problems(path, text, tid):
     if not review:
         out.append("no 'XL review: <who>, <scope>, <result>' notes line (independent review)")
     else:
-        out += xl_review(re.findall(r"^[ \t]*(XL review:[ \t]*[^<\s].*)$", notes, re.M), tid, bool(re.search(r"^[ \t]*Scope change:[ \t]*[^<\s]", notes, re.M)))
+        out += xl_review(re.findall(r"^[ \t]*((?:XL review|Scope change):[ \t]*[^<\s].*)$", notes, re.M), tid)
     if not re.search(r"^[ \t]*user-accepted:[ \t]*[^<\s]", notes[review[-1]:] if review else notes, re.M):
         out.append("no 'user-accepted: <what>' notes line" + (" after the last 'XL review:' line" if review else "") + " (only the user accepts)")
     return ["size-XL task Done but " + p for p in out]

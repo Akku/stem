@@ -50,7 +50,7 @@ def claude_agent(path):
     try:
         with open(path[:-len(".jsonl")] + ".meta.json", encoding="utf-8") as fh: a["name"] = str(json.load(fh).get("description") or "")
     except (OSError, ValueError, AttributeError): pass
-    seen, writes = set(), {}   # writes: tool call -> files, dropped again when the call failed or was denied
+    seen, writes = set(), {}   # writes: tool call -> files, dropped again when the call was denied or never ran
     for r in records(path):
         a["start"] = a["start"] or str(r.get("timestamp") or "")
         m = r.get("message") if isinstance(r.get("message"), dict) else {}
@@ -59,7 +59,7 @@ def claude_agent(path):
         if r.get("type") == "user":
             a["task"] = a["task"] or text_of(content)
             for b in blocks:
-                if b.get("type") == "tool_result" and b.get("is_error"): writes.pop(str(b.get("tool_use_id")), None)
+                if b.get("type") == "tool_result" and b.get("is_error") and not text_of(b.get("content")).startswith("Exit code"): writes.pop(str(b.get("tool_use_id")), None)
             if not any(b.get("type") == "tool_result" for b in blocks): a["state"] = "cut off"   # a new order: the agent owes an answer again
         elif r.get("type") == "assistant":
             key = str(m.get("id") or r.get("uuid") or len(seen))   # one answer is logged in several records
