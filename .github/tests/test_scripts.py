@@ -3805,10 +3805,11 @@ class AgentLogs(Sandbox):
         if description: (d / f"agent-{name}.meta.json").write_text(json.dumps({"description": description}))
         return p
 
-    def codex(self, i, parent, records, spawn=True):
+    def codex(self, i, parent, records, spawn=True, forked=True):
         d = self.tmp / "x/sessions/2026/12/29"; d.mkdir(parents=True, exist_ok=True); p = d / f"rollout-2026-12-29T10-00-00-{i}.jsonl"
         src = "vscode" if not parent else {"subagent": {"thread_spawn": {"parent_thread_id": parent, "agent_path": "/root/" + i[:4]}} if spawn else "review"}
-        write_jsonl(p, [{"type": "session_meta", "timestamp": "2026-12-29T10:00:00Z", "payload": {"id": i, "forked_from_id": parent or None, "timestamp": "2026-12-29T10:00:00Z", "source": src}}, *records]); self.old(p)
+        write_jsonl(p, [{"type": "session_meta", "timestamp": "2026-12-29T10:00:00Z", "payload": {"id": i, "forked_from_id": (parent or None) if forked else None, "timestamp": "2026-12-29T10:00:00Z", "source": src}}, *records]); self.old(p)
+        return p
 
     @staticmethod
     def user(content): return {"type": "user", "timestamp": "2026-12-29T10:00:00Z", "message": {"content": content}}
@@ -3853,8 +3854,7 @@ class AgentLogs(Sandbox):
             return {"type": "event_msg", "payload": {"type": "token_count", "info": {"total_token_usage": {
                 "input_tokens": n, "cached_input_tokens": 1, "output_tokens": 2, "total_tokens": n+2}}}}
         records = [{"type": "event_msg", "payload": {"type": "task_started"}}, snapshot(4), snapshot(9), snapshot(9)]
-        p = self.codex("kid10000-1", "root0000-1", records)
-        p.write_text(p.read_text().replace('"root0000-1"', 'null', 1))
+        self.codex("kid10000-1", "root0000-1", records, forked=False)
         self.codex("kid20000-1", "root0000-1", records)
         active = self.codex("kid30000-1", "root0000-1", [])
         os.utime(active)
