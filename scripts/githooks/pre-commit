@@ -32,8 +32,8 @@ if [ ${#tasks[@]} -gt 0 ]; then
   # TASK-652: the backlog checker reads worktree files. An unstaged version must
   # not mask a staged XL transition, including a removed worktree file.
   for f in "${tasks[@]}"; do
-    if ! git diff --quiet -- "$f" && git show ":$f" | awk '/^---/{if (++n == 2) exit} n == 1 {print}' | grep -iqw 'size-XL'; then
-      echo "pre-commit: staged XL task has unstaged changes: $f (reconcile both versions before committing)" >&2
+    if ! git diff --quiet -- "$f" && git show ":$f" | is_xl -; then
+      echo "pre-commit: refusing partial XL task commit: $f (reconcile staged and unstaged changes)" >&2
       exit 1
     fi
   done

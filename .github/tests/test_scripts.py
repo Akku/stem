@@ -1350,13 +1350,23 @@ class XlMandate(SandboxRepo):
     def test_unstaged_task_cannot_mask_staged_xl_transition(self):
         self.xl(1, "Done", "")
         run(["git", "add", "backlog/tasks"], self.repo)
+        (self.repo / "backlog/tasks/task-1 - T.md").unlink()
+        deleted = run(["bash", "scripts/githooks/pre-commit"], self.repo, self.env)
+        self.assertIn("refusing partial XL task commit", deleted.stderr)
         self.xl(1, "In Progress", "Alignment: 2026-12-26, migrated")
         r = run(["bash", "scripts/githooks/pre-commit"], self.repo, self.env)
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("staged XL task has unstaged changes", r.stderr)
+        self.assertIn("refusing partial XL task commit", r.stderr)
         run(["git", "add", "backlog/tasks"], self.repo)
         r = run(["bash", "scripts/githooks/pre-commit"], self.repo, self.env)
         self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_title_is_not_an_xl_label_in_partial_stage(self):
+        for text in ("before", "after"):
+            self.xl(1, "In Progress", text, labels="labels: [size-S]", title="about size-XL")
+            if text == "before": run(["git", "add", "backlog/tasks"], self.repo)
+        result = run(["bash", "scripts/githooks/pre-commit"], self.repo, self.env)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def counter(self, body, n=1, add=True):
         p = self.repo / f"scripts/local/remaining-task-{n}.sh"; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(body + "\n")
