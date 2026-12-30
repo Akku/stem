@@ -1336,6 +1336,7 @@ class XlMandate(SandboxRepo):
 
     def setUp(self):
         super().setUp()
+        (self.repo / ".gitignore").write_text("__pycache__/\n")   # as shipped: "git add -A" must not commit caches as rework
         self.xl(1, "To Do", ""); self.commit("TASK-1: created")
         self.OK = self.OK.replace("SHA", self.head()); self.LINE = self.OK.splitlines()[3]
 
