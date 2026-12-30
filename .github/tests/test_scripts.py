@@ -2,6 +2,7 @@
 """Fixture tests for STEM scripts (STEM maintenance only; run by stem-check.py or directly: python3 .github/tests/test_scripts.py).
 Each test builds its own sandbox repository or transcript folder in a temp dir, so nothing depends on the real project."""
 import json, os, pathlib, re, runpy, shutil, socket, subprocess, sys, tempfile, time, unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 SCRIPTS = ROOT / "scripts"
@@ -1336,6 +1337,8 @@ class XlMandate(SandboxRepo):
 
     def setUp(self):
         super().setUp()
+        env = mock.patch.dict(os.environ); env.start(); self.addCleanup(env.stop)   # write caches as in CI, whatever the local settings hide
+        for k in ("PYTHONDONTWRITEBYTECODE", "PYTHONPYCACHEPREFIX"): os.environ.pop(k, None)
         (self.repo / ".gitignore").write_text("__pycache__/\n")   # as shipped: "git add -A" must not commit caches as rework
         self.xl(1, "To Do", ""); self.commit("TASK-1: created")
         self.OK = self.OK.replace("SHA", self.head()); self.LINE = self.OK.splitlines()[3]
