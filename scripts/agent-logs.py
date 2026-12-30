@@ -3,6 +3,7 @@
 Needs nothing from the stopped agent: one short block per subagent with its state, range and the files it wrote. Read only, no network.
 
   agent-logs.py <session id>   subagents of this session (also of their own subagents); a unique prefix of at least 8 characters is enough
+  agent-logs.py --usage <session id>  Codex subagent token snapshots (JSON); null for forks or missing data, cache included in input
   agent-logs.py --id           ID of the running session, for the 'Coordinator:' notes line
 
 State: finished (last turn ended with an answer), cut off (stopped at a limit or in the middle of a turn), active? (log written in the last 5 minutes).
@@ -91,6 +92,13 @@ def codex_agent(path, meta):
             begun = p.get("started_at") if kind == "task_started" else 0
             if kind != "task_started" or (isinstance(begun, (int, float)) and begun < born): continue
             own = True
+        if kind == "token_count" and not meta.get("forked_from_id"):
+            # Cumulative snapshots repeat. Never sum them or attribute a copied parent history.
+            info = p.get("info")
+            totals = info.get("total_token_usage") if isinstance(info, dict) else None
+            keys = ("input_tokens", "cached_input_tokens", "output_tokens", "total_tokens")
+            if isinstance(totals, dict) and all(type(totals.get(k)) is int and totals[k] >= 0 for k in keys):
+                a["usage"] = {k: totals[k] for k in keys}
         if kind == "task_started": a["state"] = "cut off"
         elif kind == "task_complete": a["state"] = "finished"; a["text"] = str(p.get("last_agent_message") or a["text"])
         elif kind == "turn_aborted": a["state"] = "cut off"
@@ -174,11 +182,18 @@ def main():
         sid = os.environ.get("CODEX_THREAD_ID") or os.environ.get("CLAUDE_CODE_SESSION_ID")
         if not sid: sys.exit("agent-logs: this tool does not name its session")
         print(sid); return
+    usage = args[:1] == ["--usage"]
+    if usage: args = args[1:]
     if len(args) != 1 or not re.fullmatch(r"[0-9A-Za-z-]{8,64}", args[0]): sys.exit(__doc__)
     tool, sid, agents = find(args[0])
     now = time.time()
     for a in agents:
         if a["state"] != "finished" and now - os.path.getmtime(a["path"]) < 300: a["state"] = "active?"
+    if usage:
+        if tool != "Codex": sys.exit("agent-logs: --usage requires Codex session logs")
+        print(json.dumps([{"id": a["id"], "name": short(a["name"]), "state": a["state"], "usage": a.get("usage")}
+                          for a in sorted(agents, key=lambda a: a["start"])]))
+        return
     count = {s: sum(a["state"] == s for a in agents) for s in ("finished", "cut off", "active?")}
     print(f"{tool} session {short(sid)}: {len(agents)} subagent(s), " + ", ".join(f"{n} {s}" for s, n in count.items() if n or s != "active?"))
     for a in sorted(agents, key=lambda a: (a["state"] == "finished", a["start"])):

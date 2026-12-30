@@ -3847,6 +3847,25 @@ class AgentLogs(Sandbox):
 
         self.assertIn("range: not readable in Codex logs", r.stdout)
 
+    def test_usage_snapshots_are_not_summed_or_inherited(self):
+        self.codex("root0000-1", "", [])
+        def snapshot(n):
+            return {"type": "event_msg", "payload": {"type": "token_count", "info": {"total_token_usage": {
+                "input_tokens": n, "cached_input_tokens": 1, "output_tokens": 2, "total_tokens": n+2}}}}
+        records = [{"type": "event_msg", "payload": {"type": "task_started"}}, snapshot(4), snapshot(9), snapshot(9)]
+        p = self.codex("kid10000-1", "root0000-1", records)
+        p.write_text(p.read_text().replace('"root0000-1"', 'null', 1))
+        self.codex("kid20000-1", "root0000-1", records)
+        active = self.codex("kid30000-1", "root0000-1", [])
+        os.utime(active)
+        r = self.logs("--usage", "root0000")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(("kid30000-1", "active?"), [(a["id"], a["state"]) for a in json.loads(r.stdout)])
+        rows = {a["id"]: a["usage"] for a in json.loads(r.stdout)}
+        self.assertEqual(rows["kid10000-1"]["total_tokens"], 11)
+        self.assertIsNone(rows["kid20000-1"])
+        self.assertIsNone(rows["kid30000-1"])
+
     def test_codex_compressed_and_archived_logs(self):
         arch = self.tmp / "x/archived_sessions"; arch.mkdir(parents=True)
         self.codex("root0000-1", "", []); self.codex("kid10000-1", "root0000-1", [])

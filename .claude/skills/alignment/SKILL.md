@@ -15,6 +15,7 @@ Rules: `R-CONCEPT` (product/UI direction), `R-DESIGN`, `R-AUTONOMY` (do not inve
 6. Offer a batch if the resulting tasks are related (`R-BATCHING`). If the result is one coherent product, milestone or feature whose parts depend on each other, offer it as one XL mandate instead (`R-XL`, `docs/agent/XL.md`); it starts only with the user's explicit yes, after the section below.
 
 ## Before an XL task (mandatory, detailed)
+For migration of an existing mandate apply the evidence exception in R-XL first. It does not cover new scope.
 Read `docs/agent/XL.md` first; it says what to cover and what the finished mandate contains. Differences to the steps above:
 - Never skip it, also when the request looks clear. After an earlier alignment confirm its decisions in one message and ask only what is still open.
 - No question budget: ask until every point `R-XL` lists is settled. Still one question at a time, in dependency order, with a recommendation.

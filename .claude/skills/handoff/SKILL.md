@@ -5,6 +5,8 @@ description: End-of-session command ("Handoff" instead of "commit"): put notes i
 
 # Handoff / session end
 
+For an XL task, first apply R-XL continuation and the latest user instruction. A pause blocks starting a successor. Do not start a parallel session alongside a designated resumption mechanism or push a local-only mandate.
+
 Rules: `R-STATE`, `R-STATE-COHERENCE`. The handoff holds only what git and the backlog cannot tell the next session: what waits for the user. Branch, commits, active and ready tasks, `RETRO DUE` and versions come from the session-start script and never go into it.
 
 **Who does the work named with a handoff.** Only work the user places *before* the handoff by an explicit order ("do X, then handoff, then Y and Z") is done in this session: X first, then the handoff steps. Everything named for after the handoff (Y, Z) is done by the fresh session, never here. A mention without an order ("handoff, X is next", "X is still open") is not an instruction to do X here; when unsure which side a task belongs to, it goes to the fresh session.
