@@ -1347,6 +1347,17 @@ class XlMandate(SandboxRepo):
             f"---\nid: TASK-{n}\ntitle: {title}\nstatus: {status}\nupdated_date: '2026-12-26 10:00'\n{labels}\n---\n\n<!-- SECTION:PLAN:BEGIN -->\n{plan}\n<!-- SECTION:PLAN:END -->\n"
             f"<!-- SECTION:NOTES:BEGIN -->\n{notes}\n<!-- SECTION:NOTES:END -->\n")
 
+    def test_unstaged_task_cannot_mask_staged_xl_transition(self):
+        self.xl(1, "Done", "")
+        run(["git", "add", "backlog/tasks"], self.repo)
+        self.xl(1, "In Progress", "Alignment: 2026-12-26, migrated")
+        r = run(["bash", "scripts/githooks/pre-commit"], self.repo, self.env)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("staged XL task has unstaged changes", r.stderr)
+        run(["git", "add", "backlog/tasks"], self.repo)
+        r = run(["bash", "scripts/githooks/pre-commit"], self.repo, self.env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
     def counter(self, body, n=1, add=True):
         p = self.repo / f"scripts/local/remaining-task-{n}.sh"; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(body + "\n")
         if add:   # a commit without the task ID: a counter staged or committed for the task after the review would count as rework
