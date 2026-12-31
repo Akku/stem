@@ -47,7 +47,7 @@ The user's yes to this description is the plan approval for everything inside it
 
 **Close**
 1. The counter prints 0.
-2. An independent review (other session or model, not the author) checks scope, counter and the evidence of a sample: 10 % of all items (rounded up), at least 10, or all if there are fewer, chosen by the reviewer across all kinds of items. An item fails when its evidence is missing, too thin or wrong; it stays counted as failed after the fix.
+2. An independent review (not the author; who: `R-REVIEW` 'Who reviews') checks scope, counter and the evidence of a sample: 10 % of all items (rounded up), at least 10, or all if there are fewer, chosen by the reviewer across all kinds of items. An item fails when its evidence is missing, too thin or wrong; it stays counted as failed after the fix.
    - "All items" is fixed together with the counter, before sampling, and includes items closed as excluded or duplicate. The sample never replaces the check of every single item.
    - Reviewers may check finished batches early: record per item identifier, reviewer, revision, evidence and result. At the close compare with the final list, check changed items again, count each item once.
    - Fewer than 5 % of the checked items failed: fix them, the sample passes.
