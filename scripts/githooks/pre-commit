@@ -29,11 +29,11 @@ while IFS= read -r -d '' f; do
   case "$f" in backlog/tasks/*.md) tasks+=("$f") ;; esac
 done < <(git diff --cached --name-only --diff-filter=AMRC -z)
 if [ ${#tasks[@]} -gt 0 ]; then
-  # TASK-652: the backlog checker reads worktree files. An unstaged version must
-  # not mask a staged XL transition, including a removed worktree file.
+  # TASK-652/658: the checks below read worktree files. A staged XL or Done task must therefore equal the worktree,
+  # or an unstaged version (also a removed file) would mask what is really committed.
   for f in "${tasks[@]}"; do
-    if ! git diff --quiet -- "$f" && git show ":$f" | is_xl -; then
-      echo "pre-commit: refusing partial XL task commit: $f (reconcile staged and unstaged changes)" >&2
+    if ! git diff --quiet -- "$f" && { git show ":$f" | is_xl - || git show ":$f" | grep -q -E "$ST_DONE_RE"; }; then
+      echo "pre-commit: refusing partial task commit: $f (a Done or size-XL task: reconcile staged and unstaged changes)" >&2
       exit 1
     fi
   done

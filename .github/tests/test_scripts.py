@@ -1356,11 +1356,11 @@ class XlMandate(SandboxRepo):
         run(["git", "add", "backlog/tasks"], self.repo)
         (self.repo / "backlog/tasks/task-1 - T.md").unlink()
         deleted = run(["bash", "scripts/githooks/pre-commit"], self.repo, self.env)
-        self.assertIn("refusing partial XL task commit", deleted.stderr)
+        self.assertIn("refusing partial task commit", deleted.stderr)
         self.xl(1, "In Progress", "Alignment: 2026-12-26, migrated")
         r = run(["bash", "scripts/githooks/pre-commit"], self.repo, self.env)
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("refusing partial XL task commit", r.stderr)
+        self.assertIn("refusing partial task commit", r.stderr)
         run(["git", "add", "backlog/tasks"], self.repo)
         r = run(["bash", "scripts/githooks/pre-commit"], self.repo, self.env)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -2620,6 +2620,38 @@ class PreCommit(SandboxRepo):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("notes.pdf", r.stderr)
 
+
+    def done_task(self, box, notes, status="Done", name="task-1 - x"):
+        d = self.repo / "backlog/tasks"; d.mkdir(parents=True, exist_ok=True); f = d / f"{name}.md"
+        f.write_text(f"---\nid: TASK-1\nstatus: {status}\n---\n\n- [{box}] #1 works\n<!-- SECTION:NOTES:BEGIN -->\n{notes}\n<!-- SECTION:NOTES:END -->\n")
+        return f
+
+    def commit_index(self):   # commits what is staged; the worktree may differ
+        return run(["git", "commit", "-qm", "TASK-1: done"], self.repo, self.env)
+
+    def test_staged_done_task_is_not_masked_by_the_worktree(self):  # TASK-658
+        run(["git", "config", "core.hooksPath", "scripts/githooks"], self.repo)
+        self.assertEqual(self.commit("init").returncode, 0)
+        proof = "run.sh t PASS x.log"
+        for box, notes, later in ((" ", proof, "ticked"), (" ", proof, "deleted"), ("x", "", "deleted"), ("x", "", "evidence added"), (" ", proof, "reopened")):
+            with self.subTest(box=box, notes=notes, later=later):
+                f = self.done_task(box, notes); run(["git", "add", "-A"], self.repo)
+                if later == "deleted": f.unlink()
+                else: self.done_task("x", proof, status="In Progress" if later == "reopened" else "Done")
+                r = self.commit_index()
+                self.assertNotEqual(r.returncode, 0, r.stderr); self.assertIn("refusing partial task commit", r.stderr)
+                run(["git", "reset", "-q"], self.repo); f.unlink(missing_ok=True)
+
+    def test_full_renamed_and_unfinished_task_commits_still_pass(self):  # TASK-658
+        run(["git", "config", "core.hooksPath", "scripts/githooks"], self.repo)
+        self.assertEqual(self.commit("init").returncode, 0)
+        self.done_task(" ", "first", status="In Progress"); run(["git", "add", "-A"], self.repo)
+        f = self.done_task(" ", "later, not staged", status="In Progress")
+        r = self.commit_index(); self.assertEqual(r.returncode, 0, r.stderr)
+        f.unlink(); self.done_task("x", "run.sh t PASS x.log")
+        r = self.commit("done"); self.assertEqual(r.returncode, 0, r.stderr)
+        run(["git", "mv", "backlog/tasks/task-1 - x.md", "backlog/tasks/task-1 - renamed.md"], self.repo)
+        r = self.commit_index(); self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_secret_files_and_stripe_keys_are_rejected(self):
         run(["git", "config", "core.hooksPath", "scripts/githooks"], self.repo)
