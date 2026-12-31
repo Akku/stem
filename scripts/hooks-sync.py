@@ -19,6 +19,8 @@ TEMPLATES = {
     ("deutschlandgpt", "py"): 'python3 -B {s}',
     ("codex", "sh"): 'root="$(git rev-parse --show-toplevel)" && cd "$root" && bash {s}',
     ("codex", "py"): 'root="$(git rev-parse --show-toplevel)" && cd "$root" && python3 {s} 2>/dev/null; true',
+    # TASK-640: a blocking Codex guard keeps its exit code; without git the folder itself counts, else onFailure would block every command
+    ("codex", "block"): 'root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"; cd "$root" && python3 {s}',
 }
 
 
@@ -45,7 +47,11 @@ def build(existing, manifest, agent):
         kind = "py" if g["script"].endswith(".py") else "sh"
         for w in wirings(g, agent):
             entry = {"matcher": w["matcher"]} if w.get("matcher") else {}
-            entry["hooks"] = [{"type": "command", "command": TEMPLATES[(agent, kind)].format(s=g["script"])}]
+            block = w.get("on_failure") == "block"
+            hook = {"type": "command", "command": TEMPLATES[(agent, "block" if block else kind)].format(s=g["script"])}
+            # The command is sh syntax, which cmd.exe cannot run: on native Windows it must not block every command
+            if block: hook.update(onFailure="block", commandWindows="exit 0")
+            entry["hooks"] = [hook]
             hooks.setdefault(w["event"], []).append(entry)
     generated = {event: {h["command"] for entry in entries for h in entry["hooks"]} for event, entries in hooks.items()}
     for event, entries in (existing.get("hooks") or {}).items():  # then what the user added

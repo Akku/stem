@@ -18,7 +18,7 @@ Read when adding an agent, when a hook API changed, or in the `port-check` skill
 ## Evidence per agent
 
 - **Claude Code:** daily use.
-- **Codex:** CLI 0.166.0 (2026-11-11): the large-read note reached the model and the deny guard stopped the command. Desktop (ChatGPT app 26.1111.71704, embedded CLI 0.169.1, STEM 1.19.0, 2026-11-19): two fresh conversations received SessionStart output after the first needed the fallback. UserPromptSubmit delivered a context notice and PreToolUse blocked a destructive Git command. The user identified one fresh conversation as an automatic handoff. CLI 0.166.0 (2026-12-14): synthetic PostToolUse receipts reached the model after Bash and apply_patch. See the product CODEX.md for limits.
+- **Codex:** CLI 0.166.0 (2026-11-11): the large-read note reached the model and the deny guard stopped the command. Desktop (ChatGPT app 26.1111.71704, embedded CLI 0.169.1, STEM 1.19.0, 2026-11-19): two fresh conversations received SessionStart output after the first needed the fallback. UserPromptSubmit delivered a context notice and PreToolUse blocked a destructive Git command. The user identified one fresh conversation as an automatic handoff. CLI 0.166.0 (2026-12-14): synthetic PostToolUse receipts reached the model after Bash and apply_patch. CLI 0.179.0 (2026-12-31, simulated model): a crashing deny guard refused the command (`onFailure: block`); 0.172.0 ran it unless the guard itself exited 2. See the product CODEX.md for limits.
 - **DeutschlandGPT Code:** Desktop 0.17.1 on macOS: an isolated trial confirmed startup context, a pre-tool denial and a successful harmless control. Project hooks require folder trust and explicit file approval.
 
 ## Project choices

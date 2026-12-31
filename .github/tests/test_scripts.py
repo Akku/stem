@@ -4085,6 +4085,37 @@ class DenyGuard(Sandbox):
         self.assertIn("scripts/deny-guard.py", cmds); self.assertIn("scripts/large-read-warn.py", cmds)
         self.assertEqual({e["matcher"] for e in codex}, {"^Bash$"})
 
+    def codex_hooks(self):
+        codex = json.loads((ROOT / ".codex/hooks.json").read_text())["hooks"]["PreToolUse"]
+        return {h["command"].split("python3 ")[1].split()[0]: h for e in codex for h in e["hooks"]}
+
+    def test_codex_blocks_when_the_guard_fails_and_only_then(self):
+        hooks = self.codex_hooks()
+        guard = hooks["scripts/deny-guard.py"]
+        self.assertEqual(guard["onFailure"], "block")
+        self.assertEqual(guard["commandWindows"], "exit 0")  # sh syntax fails in cmd.exe: it would block every command
+        self.assertNotIn("onFailure", hooks["scripts/large-read-warn.py"])  # a warning never blocks
+
+    def codex_run(self, guard_source, folder="proj"):
+        """The shipped Codex command line, run by sh in a project without git."""
+        p = self.tmp / folder; shutil.copytree(SCRIPTS, p / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
+        if guard_source is not None: (p / "scripts/deny-guard.py").write_text(guard_source)
+        data = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "ls"}}
+        return run(["sh", "-c", self.codex_hooks()["scripts/deny-guard.py"]["command"]], p, {"GIT_CEILING_DIRECTORIES": str(self.tmp)}, stdin=json.dumps(data))
+
+    def test_codex_command_keeps_the_exit_code_of_a_broken_guard(self):
+        self.assertNotEqual(self.codex_run("raise SystemExit(1)\n").returncode, 0)
+
+    def test_codex_command_passes_without_git(self):
+        r = self.codex_run(None)
+        self.assertEqual((r.returncode, r.stdout), (0, ""), r.stderr)
+
+    def test_a_crash_inside_the_guard_blocks(self):
+        # exit 2 with a reason on stderr blocks in every Codex version, also before onFailure existed
+        source = (SCRIPTS / "deny-guard.py").read_text().replace("def reason(command):\n", "def reason(command):\n    raise RuntimeError('boom')\n")
+        r = self.codex_run(source)
+        self.assertEqual(r.returncode, 2, r.stderr); self.assertIn("STEM guard crashed", r.stderr)
+
 
 class StemConfig(Sandbox):
     """Project choices in docs/agent/stem-config.json switch guards off without touching hook files."""

@@ -2,7 +2,8 @@
 """Deny guard (PreToolUse hook on shell commands) for agents without Claude Code's permission rules, wired for Codex in
 scripts/hooks/manifest.json. Refuses the same things `.claude/settings.json` denies: destructive git commands, skipping the git
 hooks, and reading `.env` files or SSH keys. Reads the hook JSON through hooklib.py. Anything it cannot parse passes: it is a
-guard against slips, not a sandbox. The user can still run a refused command themselves."""
+guard against slips, not a sandbox. The user can still run a refused command themselves. If the guard itself crashes it exits 2
+with a reason, which refuses the command: a broken guard must not let a refused command through (TASK-640)."""
 import os, re, sys
 import hooklib
 
@@ -53,8 +54,10 @@ def main():
         if f["tool"] != "Bash" or hooklib.config("deny_guard", True) is False: return
         r = reason(f["command"])
         if r: hooklib.emit_deny("STEM guard: %s. Not run. Ask the user; only they may decide to run it (R-AUTONOMY)." % r)
-    except Exception:
-        return
+    except Exception as e:
+        print("STEM guard crashed (%s: %s): command not run. Fix scripts/deny-guard.py or ask the user; "
+              "they can switch the hook off with /hooks." % (type(e).__name__, e), file=sys.stderr)
+        sys.exit(2)
 
 
 if __name__ == "__main__":

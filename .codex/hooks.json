@@ -47,7 +47,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "root=\"$(git rev-parse --show-toplevel)\" && cd \"$root\" && python3 scripts/deny-guard.py 2>/dev/null; true"
+            "command": "root=\"$(git rev-parse --show-toplevel 2>/dev/null || pwd)\"; cd \"$root\" && python3 scripts/deny-guard.py",
+            "onFailure": "block",
+            "commandWindows": "exit 0"
           }
         ]
       }
