@@ -1,6 +1,6 @@
 ---
 name: seeker
-description: Lean worker for research - finds, collects and assesses sources or code for one bounded question or range and writes the findings to a result file. It does not know the project rules, so it never reviews a change (that is `reviewer`). Before delegating, read `R-DELEGATION` (Workers) in docs/agent/OPERATING_MODEL.md, it lists what the brief must name.
+description: Lean worker for research - finds, collects and assesses sources or code for one bounded question or range and writes the findings to a result file. It does not know the project rules. Before delegating, read `R-DELEGATION` (Workers) in docs/agent/OPERATING_MODEL.md, it lists what the brief must name.
 tools: Bash, Read, Edit, Write, NotebookEdit, Glob, Grep, WebSearch, WebFetch, Skill, ToolSearch, Monitor
 model: sonnet
 omitClaudeMd: true

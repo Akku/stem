@@ -443,7 +443,7 @@ For small mechanical changes, delegation may cost more than it saves.
 
 ### Workers: `seeker` and `builder`
 
-Two lean agents in `.claude/agents/` for work that is delegated: `seeker` finds, collects and assesses; `builder` changes code or files. They start with their own short prompt, without the project instruction files, so they know only their brief. They are no reviewers (`R-REVIEW` 'Who reviews').
+Two lean agents in `.claude/agents/` for work that is delegated: `seeker` finds, collects and assesses; `builder` changes code or files. They start with their own short prompt, without the project instruction files, so they know only their brief. For reviews see `R-REVIEW` 'Who reviews'.
 
 - **The brief names:** task, its purpose and range, rough effort (number of tool calls), standard, files or sources to start from, output format, result file, what is out of scope. For `builder` also the code conventions that matter here, the affected tests and the safety limits.
 - **The caller keeps** the backlog, commits, session start, handoff and questions to the user, and checks every result.
@@ -476,7 +476,7 @@ No separate LLM reviewer by default, apart from the small-model review below, wh
 
 ### Who reviews
 
-An independent review goes to the `reviewer` agent (`.claude/agents/reviewer.md`: loads the project rules, has no edit tools). Tools without such agents: a fresh subagent, session or headless run that loads the project rules, with that file as instructions; a session of another provider counts too. Never `seeker`, `builder`, `Explore` or `Plan`: they start without the project rules. In a Tron run see the evaluator below.
+An independent review goes by default to the `reviewer` agent (`.claude/agents/reviewer.md`: loads the project rules, has no edit tools). The lean workers `seeker` and `builder` may review too: they start without the project rules, so the brief names the rules that count and says to change nothing. Tools without such agents: a fresh subagent, session or headless run that loads the project rules, with the `reviewer` file as instructions; a session of another provider counts too. Not `Explore` or `Plan`: they search and plan. In a Tron run see the evaluator below.
 
 ### Small-model review of code changes
 

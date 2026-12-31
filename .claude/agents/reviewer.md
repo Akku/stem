@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Independent reviewer with a fresh context - checks a finished change against its intent and acceptance criteria and returns findings, edits nothing. Use it for every independent review (`R-REVIEW`, also the XL sample), never `seeker`, `builder`, `Explore` or `Plan`. Before delegating, read `R-REVIEW` in docs/agent/OPERATING_MODEL.md, it lists what the brief must hold.
+description: Independent reviewer with a fresh context - checks a finished change against its intent and acceptance criteria and returns findings, edits nothing. The default for every independent review (`R-REVIEW`, also the XL sample). Before delegating, read `R-REVIEW` in docs/agent/OPERATING_MODEL.md, it lists what the brief must hold.
 tools: Read, Glob, Grep, Bash
 model: inherit
 ---
