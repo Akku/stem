@@ -20,11 +20,11 @@ Before other work, check whether this conversation already holds this project's 
 **Modules:** optional functions (off ones stay findable): `docs/agent/modules/INDEX.md`; switch with `python3 scripts/module.py`.
 
 ## Core rules (full text by ID: `docs/agent/OPERATING_MODEL.md`)
-1. **Task first** (`R-LIFECYCLE`): every change is a Backlog.md task (label `size-S|M|L|XL` at creation, `R-LIFECYCLE` 1.2): task → plan → implement → verify → evidence → done. Tasks you, a retro or Tron create say the effect for the user (`R-LIFECYCLE` 1.1). Use the `backlog` CLI only (`R-BACKLOG`); unknown command: `backlog <cmd> --help`; the long `backlog instructions <guide>` texts only when `--help` does not answer, never by default.
+1. **Task first** (`R-LIFECYCLE`): every change is a Backlog.md task (label `size-S|M|L|XL` at creation, `R-LIFECYCLE` 1.2): task → plan → implement → verify → evidence → done. Tasks you, a retro or Tron create say the effect for the user (`R-LIFECYCLE` 1.1). Use the `backlog` CLI only (`R-BACKLOG`); unknown command: `backlog <cmd> --help`; `backlog instructions <guide>` only when `--help` does not answer.
 1a. **Size-S fast path** (read no rules first): `size-S` label → one plan line (`--plan`) → change → run the affected tests via `scripts/run.sh` → code: stage it, `python3 scripts/review-lite.py run TASK-n`, check findings yourself (never replaces `R-REVIEW` review) → close with ONE `backlog task edit` (1e) → commit code and task file together after `git status`. Rules only for the unusual (failure, boundary change, user decision). Not clearly S: full rules.
 1b. **Follow-ups** (`R-LIFECYCLE` 1.7): when finishing a task, propose useful out-of-scope follow-ups (max. 3, reason and rough size); create them only after agreement. Never silently expand the task.
 1c. **Roadmap and batches** (`R-ROADMAP`, `R-BATCHING`): product work belongs to a milestone (tooling and maintenance may have none); when one runs out of ready tasks, propose the next 3-5 (created after the user agrees). Offer related ready tasks as a batch and wait for approval; an approved batch continues without further questions.
-1d. **Design** (`R-DESIGN`, skill `alignment`): unclear or new feature: align first, one question at a time, the user may stop. Interface or module-boundary changes are the user's decision.
+1d. **Design** (`R-DESIGN`, skill `alignment`): unclear or new feature: align first. New view or major UI change: agree on a mockup before code (`R-CONCEPT`). Interface or module-boundary changes are the user's decision.
 1e. **Backlog formats** (CLI and commit hooks refuse others):
 ```sh
 backlog task create "<title>" -d $'Intent: ...' -l size-S --ac "<one line>" --ac "<next>"
