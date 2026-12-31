@@ -170,6 +170,58 @@ class ContextCheck(Sandbox):
         env["CODEX_THREAD_ID"] = "missing"
         self.assertEqual(run(cmd + ["--auto"], self.tmp, env).stdout, "")
 
+    # TASK-672: the notice comes again after a compaction. Synthetic logs; sizes as measured in real ones (first usage record up to
+    # 520 KB behind the start, next one 0.5 to 4 MB behind a compaction).
+    FILLER = (json.dumps({"type": "attachment", "text": "x" * 1000}) + "\n") * 600
+    CLAUDE = (lambda n: assistant("claude-opus-5-5", n), {"type": "system", "subtype": "compact_boundary"})
+    CODEX = (lambda n: {"type": "event_msg", "payload": {"type": "token_count", "info": {"last_token_usage": {"input_tokens": n}, "model_context_window": 400000}}},
+             {"type": "compacted", "payload": {"message": ""}})
+
+    def growing_log(self, sid):
+        """step(records or raw text) appends to the session log, runs the hook and returns its notice."""
+        log = self.tmp / (sid + ".jsonl"); log.touch()
+        def step(*parts, event="PostToolUse"):
+            with log.open("a") as f:
+                for x in parts: f.write(x if isinstance(x, str) else json.dumps(x, separators=(",", ":")) + "\n")
+            r = run([sys.executable, str(SCRIPTS / "context-check.py")], self.tmp, {"TMPDIR": str(self.tmp)},
+                    stdin=json.dumps({"hook_event_name": event, "tool_name": "Read", "session_id": sid, "transcript_path": str(log)}))
+            self.assertEqual((r.returncode, r.stderr), (0, ""))
+            return r.stdout
+        return step
+
+    def notices_again_after_compaction(self, use, compact):
+        step = self.growing_log("11111111-1111-1111-1111-111111111111")
+        self.assertIn("CONTEXT NOTICE", step(use(80000), use(140000)))
+        self.assertIn("Do not wait", step(use(210000)))
+        self.assertEqual(step(use(220000)), "")
+        for n in (1, 2):
+            with self.subTest(compaction=n):
+                self.assertEqual(step(compact, event="UserPromptSubmit"), "", "usage from before the compaction is out of date")
+                self.assertEqual(step(self.FILLER), "")
+                self.assertEqual(step(use(115000)), "")
+                self.assertIn("CONTEXT NOTICE", step(use(140000)))
+                self.assertEqual(step(use(141000)), "", "one notice per level")
+                self.assertIn("Do not wait", step(use(210000)))
+                self.assertEqual(step(use(211000)), "", "one urgent notice")
+
+    def test_claude_notices_again_after_compaction(self):
+        self.notices_again_after_compaction(*self.CLAUDE)
+
+    def test_codex_notices_again_after_compaction(self):
+        self.notices_again_after_compaction(*self.CODEX)
+
+    def test_only_a_real_compaction_of_the_main_session_counts(self):
+        use, compact = self.CLAUDE
+        step = self.growing_log("quoted")
+        self.assertIn("CONTEXT NOTICE", step(use(80000), use(140000)))
+        quoted = {"type": "user", "message": {"content": '"subtype":"compact_boundary" "type":"compacted"'}}
+        self.assertEqual(step(quoted, dict(compact, isSidechain=True), use(141000)), "")
+
+    def test_session_start_is_found_behind_400_kb(self):
+        for name, (use, _) in (("claude", self.CLAUDE), ("codex", self.CODEX)):
+            with self.subTest(name):
+                self.assertIn("session started at 80k", self.growing_log("start" + name)(self.FILLER, use(80000), use(140000)))
+
     def test_codex_log_uses_window_from_log(self):
         tc = lambda n, w: {"type": "event_msg", "payload": {"type": "token_count", "info": {"last_token_usage": {"input_tokens": n, "total_tokens": n + 5}, "model_context_window": w}}}
         low = self.check([tc(20000, 475000), tc(125000, 475000)])

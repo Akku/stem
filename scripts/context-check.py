@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """Context watchdog for Claude Code and Codex (UserPromptSubmit and PostToolUse hooks, TASK-408, TASK-582). Prints a short notice into the agent's context when the
-current context exceeds a threshold: one notice, and one urgent notice at max(200k, 1.5x the threshold), each once per session (TASK-203, TASK-413).
+current context exceeds a threshold: one notice, and one urgent notice at max(200k, 1.5x the threshold), each once per session and again after a compaction (TASK-203, TASK-413, TASK-672).
 Threshold = larger of 130k (env CONTEXT_WARN_TOKENS) and first-turn context of the session + 50k (the fixed floor of system prompt,
 tools and instructions is not session growth); with a known window (Claude: model from the transcript; Codex: model_context_window
 from the session log) at most 90 % of it.
-After a tool call (PostToolUse) the notice reaches the model as JSON additionalContext, so it also arrives during long work without a new prompt; the same once-per-level state applies and
-an already printed urgent level ends the hook before the log is read. Reads the hook JSON from stdin through hooklib.py (transcript_path, session_id); manual use: --transcript FILE; task-end check: --auto finds the current
+After a tool call (PostToolUse) the notice reaches the model as JSON additionalContext, so it also arrives during long work without a new prompt; the same once-per-level state applies. Reads the hook JSON from stdin through hooklib.py (transcript_path, session_id); manual use: --transcript FILE; task-end check: --auto finds the current
 session log itself (Codex: CODEX_THREAD_ID; Claude: CLAUDE_CODE_SESSION_ID's own transcript in any project folder, else the newest of this directory) and also prints one line below the threshold;
 --auto --notice-only (used by scripts/run.sh, so agents without a prompt hook get the notice too) stays silent below it.
 Task end (TASK-634): when a git commit of this session just set a task file to Done and the context is above the threshold, one short
@@ -39,25 +38,31 @@ def usage_of(r):
     u = (r.get("message") or {}).get("usage") if r.get("type") == "assistant" and not r.get("isSidechain") else None
     return (u.get("input_tokens", 0) + u.get("cache_read_input_tokens", 0) + u.get("cache_creation_input_tokens", 0), str(r["message"].get("model", ""))) if u else None
 
-def read_lines(path, tail):
-    with open(path, "rb") as f:
-        if tail: f.seek(0, 2); size = f.tell(); f.seek(max(0, size - 400000))
-        else: return f.read(400000).decode("utf-8", "replace").splitlines()
-        return f.read().decode("utf-8", "replace").splitlines()
+def is_compaction(r):
+    """Record a log gets when the main conversation was summarized: Claude compact_boundary, Codex compacted."""
+    return isinstance(r, dict) and not r.get("isSidechain") and (r.get("type") == "compacted" or r.get("type") == "system" and r.get("subtype") == "compact_boundary")
 
 def scan(path):
-    """(current context = last usage record, first-turn context = first usage record, model of the last one)."""
+    """(current context = last usage record, first-turn context = first usage record, model of the last one, number of compactions).
+    TASK-672: the whole log is streamed, because the first usage record lies about 0.5 MB behind the start of the session and up to 4 MB
+    behind a compaction; only candidate lines are parsed (about 0.1 s for 100 MB). A usage record before the last compaction is out of date."""
+    first, compactions, start = None, 0, 0
+    with open(path, "rb") as f:
+        for line in f:
+            compact = b"compact_boundary" in line or b'"compacted"' in line
+            if not compact and (first is not None or b"usage" not in line): continue
+            try: r = json.loads(line); u = usage_of(r) if first is None else None
+            except (ValueError, AttributeError): continue
+            if u: first = u[0]
+            if compact and is_compaction(r): compactions += 1; start = f.tell()
+        f.seek(0, 2); f.seek(max(start, f.tell() - 400000))
+        tail = f.read().decode("utf-8", "replace").splitlines()
     last, model = None, ""
-    for line in reversed(read_lines(path, True)):
+    for line in reversed(tail):
         try: u = usage_of(json.loads(line))
         except (ValueError, AttributeError): continue
         if u: last, model = u; break
-    first = None
-    for line in read_lines(path, False):
-        try: u = usage_of(json.loads(line))
-        except (ValueError, AttributeError): continue
-        if u: first = u[0]; break
-    return last or 0, first, model
+    return last or 0, first, model, compactions
 
 def threshold(first, model):
     """max(130k, first-turn + 50k) (TASK-413); with a known window at most 90 % of it."""
@@ -168,8 +173,7 @@ def main():
             if f["subagent"]: return 0  # the log is the main session's: a notice here would tell the subagent to hand off and be missing in the main session
             if event == "PostToolUse":
                 if f["tool"] == "Bash": closed = newly_closed(f, sid)
-                if not closed and read_state(sid) == 2: return 0  # urgent notice already given: nothing more to say, skip the log read
-        tokens, first, model = scan(path)
+        tokens, first, model, compactions = scan(path)
         THRESHOLD = threshold(first, model)
     except Exception:
         return 0
@@ -178,7 +182,7 @@ def main():
         return 0
     level = 2 if tokens >= max(URGENT, THRESHOLD * 3 // 2) else 1
     msgs = []
-    if manual or first_time(path, sid, level): msgs.append(notice(level, tokens, first, THRESHOLD, quiet))
+    if manual or first_time(path, sid, level, compactions): msgs.append(notice(level, tokens, first, THRESHOLD, quiet))
     if closed:
         msgs.append("TASK CLOSED (%s) with a large context (about %dk tokens, threshold %dk): consider the handoff skill before proposing or starting the next task. "
                     "Continuing is fine for closely related tasks; nothing is blocked." % (", ".join(closed), tokens // 1000, THRESHOLD // 1000))
@@ -188,7 +192,10 @@ def main():
     else: print(msg)
     return 0
 
-def first_time(path, sid, level):
+def first_time(path, sid, level, compactions=0):
+    if compactions:  # own markers per compaction: the context shrank, so each level may be reported again
+        sid = "%sc%d" % ("".join(c for c in sid if c.isalnum())[:34], compactions)  # state_path keeps 40 characters
+        return level > read_state(sid) and claim(sid, level)
     if level <= read_state(sid): return False
     # Older Codex wrappers keyed the notice by the rollout filename instead of the thread ID.
     stem = os.path.splitext(os.path.basename(path))[0]
