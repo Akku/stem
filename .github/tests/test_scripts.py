@@ -763,42 +763,6 @@ class TaskEndHint(SandboxRepo):  # TASK-634: handoff hint when a commit closes a
         self.assertEqual(run([sys.executable, str(scripts / "context-check.py")], self.repo, {"TMPDIR": str(self.tmp)}, stdin=json.dumps(event)).stdout, "")
 
 
-class HandoffBudget(Sandbox):  # TASK-599: approved number of automatic handoffs (R-BATCHING)
-    def hb(self, *a):
-        return run([sys.executable, str(SCRIPTS / "handoff-budget.py"), "--config", str(self.tmp / "stem-config.json"), *a], self.tmp)
-
-    def test_no_entry_or_zero_only_proposes_and_keeps_other_keys(self):
-        r = self.hb("consume"); self.assertEqual(1, r.returncode); self.assertIn("propose only", r.stdout)
-        self.assertFalse((self.tmp / "stem-config.json").exists(), "consume without an entry must not create the file")
-        (self.tmp / "stem-config.json").write_text('{"tron": {"x": 1}}')
-        self.assertEqual("handoff budget: none\n", self.hb("show").stdout)
-        self.assertEqual(0, self.hb("set", "0", "TASK-1").returncode)
-        self.assertEqual(1, self.hb("consume").returncode)
-        self.assertEqual({"x": 1}, json.loads((self.tmp / "stem-config.json").read_text())["tron"])
-
-    def test_budget_two_allows_two_starts_then_stops(self):
-        self.assertEqual(0, self.hb("set", "2", "TASK-1", "TASK-2").returncode)
-        self.assertIn("2 left for TASK-1 TASK-2", self.hb("show").stdout)
-        r = self.hb("consume"); self.assertEqual(0, r.returncode); self.assertIn("authorized, 1 left", r.stdout)
-        r = self.hb("consume"); self.assertEqual(0, r.returncode); self.assertIn("authorized, 0 left", r.stdout)
-        r = self.hb("consume"); self.assertEqual(1, r.returncode); self.assertIn("propose only", r.stdout)
-        self.assertEqual(0, json.loads((self.tmp / "stem-config.json").read_text())["handoff_budget"]["remaining"])
-
-    def test_broken_config_exits_3_and_mode_is_kept(self):
-        c = self.tmp / "stem-config.json"
-        c.write_text("{broken"); self.assertEqual(3, self.hb("consume").returncode)
-        c.write_text("[1]"); self.assertEqual(3, self.hb("show").returncode)
-        self.assertEqual(2, run([sys.executable, str(SCRIPTS / "handoff-budget.py"), "show", "--config"], self.tmp).returncode)
-        c.write_text("{}"); os.chmod(c, 0o640)
-        self.assertEqual(0, self.hb("set", "1").returncode)  # a single handoff without batch tasks
-        self.assertEqual(0o640, os.stat(c).st_mode & 0o777)
-
-    def test_bad_arguments_change_nothing(self):
-        self.assertEqual(2, self.hb("set", "two", "TASK-1").returncode)
-        self.assertEqual(2, self.hb("set", "1", "x").returncode)
-        self.assertEqual(2, self.hb().returncode)
-        self.assertFalse((self.tmp / "stem-config.json").exists())
-
 
 class UserWaits(SandboxRepo):  # TASK-594: ACs marked [user] (R-LIFECYCLE 1.5), age from git
     def setup_waits(self):
@@ -2119,7 +2083,7 @@ class SessionStart(SandboxRepo):
         self.assertIn("without retrying", routes)
         claude = routes.split("### Claude desktop", 1)[1]
         self.assertIn("`detach_session`", claude)
-        self.assertIn("due switch inside an approved batch", claude)
+        self.assertIn("switch due under a context notice", claude)
         larger = skill.split("## 6.", 1)[1]
         self.assertNotIn("fall back to (c)", larger)
         self.assertIn("stop without sending the mission or starting another session", larger)

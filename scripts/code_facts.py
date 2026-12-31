@@ -19,7 +19,7 @@ GENERATED = re.compile(r"\.min\.|\.bundle\.|[.-]generated\.|\.gen\.|_pb2\.py$|\.
 GENERATED_HEAD = re.compile(rb"@generated\b|generated\b[^\n]{0,80}\bdo not edit", re.I)
 # File names STEM installs under scripts/ (a test keeps the list complete); other files there are the project's own.
 STEM_SCRIPTS = frozenset("""agent-logs.py check-backlog-done.py check-backlog.sh check-deviations.sh code_facts.py context-check.py context-report.py deny-guard.py dependencies
-dependency-check.sh dependency-updates.py detach-reminder.py done-since.sh done_since.py handoff-budget.py handoff-leftovers.py hooklib.py
+dependency-check.sh dependency-updates.py detach-reminder.py done-since.sh done_since.py handoff-leftovers.py hooklib.py
 hooks-sync.py large-read-warn.py memory-report.py metrics-explorer.html metrics-explorer.py module.py probe.py promote-check.sh proof-block.py
 reject-stats.py retro-meta-split.py retro-metrics.sh retro-multi-ids.py retro-run.py retro-task-metrics.py retro-topics.py review-lite.py run.sh run_stats.py
 sandbox.sh session-start.sh start-context.py stem-update-classify.py task-links.py task_derived.py transcripts.py tron.py user-waits.py wait-check.py""".split())
