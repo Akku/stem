@@ -90,10 +90,9 @@ if "Read(./.env)" not in st.get("permissions", {}).get("deny", []): err("setting
 for rule in ("Bash(git reset --hard:*)", "Bash(git clean *-f*)", "Bash(git commit *--no-verify*)", "Bash(git push *--no-verify*)"):
     if rule not in st.get("permissions", {}).get("deny", []): err(f"settings.json: deny rule {rule} missing")
 
-# skills listed in AGENTS.md exist
-agents = (root / "AGENTS.md").read_text()
+# every skill says when to use it on its description line: session start prints that sentence outside Claude Code
 for d in (root / ".claude/skills").iterdir():
-    if f"`{d.name}`" not in agents: err(f"AGENTS.md does not mention skill {d.name}")
+    if d.is_dir() and not re.search(r"^description: .*Use (when|for|before|after) ", (d / "SKILL.md").read_text(), re.M): err(f"skill {d.name}: description needs a sentence 'Use when|for|before|after ...'")
 
 # Tron mode module (module.py): when on, all its files ship together and the rule file carries its markers (TASK-352)
 _idx = (root / "docs/agent/modules/INDEX.md").read_text() if (root / "docs/agent/modules/INDEX.md").exists() else ""

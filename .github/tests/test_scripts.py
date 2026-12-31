@@ -1859,6 +1859,20 @@ class SessionStart(SandboxRepo):
         self.assertLess(len(second), len(first))
         self.assertEqual(sum("due (offered earlier today" in l for l in second.splitlines()), 1)
 
+    def test_skill_and_agent_triggers_only_outside_claude_code(self):  # TASK-666
+        for p, text in ((".claude/skills/demo/SKILL.md", "Demo things. Use when the user says demo. More text."),
+                        (".claude/agents/helper.md", "Helps with v1.2 files - quickly. Before delegating, read X."),
+                        (".claude/agents/judge.md", "Judges. Started by a script; not for interactive use.")):
+            f = self.repo / p; f.parent.mkdir(parents=True, exist_ok=True); f.write_text(f"---\nname: x\ndescription: {text}\n---\n")
+        out = self.start({"STEM_PORT_AGENT": "codex"})
+        self.assertIn("- demo: Use when the user says demo\n", out)
+        self.assertIn("- agent helper: Helps with v1.2 files - quickly\n", out)
+        self.assertNotIn("judge", out)
+        silent = {"STEM_PORT_AGENT": "claude-code", "CODEX_THREAD_ID": ""}
+        self.assertNotIn("when to use", self.start(silent))
+        self.assertIn("- demo:", self.start({**silent, "CODEX_THREAD_ID": "t1"}))
+        self.assertNotIn("when to use", self.start({"STEM_PORT_AGENT": "codex", "STEM_TRON": "1"}))
+
     def notice(self, name, text):
         d = self.repo / ".agent-notices"; d.mkdir(exist_ok=True)
         (d / name).write_text(text); return d / name

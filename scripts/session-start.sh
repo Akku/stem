@@ -59,15 +59,15 @@ else
   echo "no STEM_VERSION file"
 fi
 # port check (docs/agent/PORT_CHECK.md): reference environment from STEM_VERSION; offer only after SETUP is done, never again once PORT.md exists
+if [ -n "${STEM_PORT_AGENT:-}" ]; then cag="$STEM_PORT_AGENT"
+elif [ -n "${CLAUDECODE:-}" ]; then cag=claude-code
+elif env | grep -q '^CODEX_'; then cag=codex
+else cag=unknown; fi
 if [ -f docs/agent/PORT.md ]; then
   echo "port overlay: read docs/agent/PORT.md and docs/agent/port/ before working (adapted scripts take precedence over scripts/)"
 elif grep -q '^\*\*Setup status:\*\* DONE' AGENTS.md 2>/dev/null && [ -f STEM_VERSION ]; then
   ros=$(sed -n 's/^reference-os: *//p' STEM_VERSION | head -1); rag=$(sed -n 's/^reference-agent: *//p' STEM_VERSION | head -1)
   cos="${STEM_PORT_OS:-$(uname -s 2>/dev/null)}"
-  if [ -n "${STEM_PORT_AGENT:-}" ]; then cag="$STEM_PORT_AGENT"
-  elif [ -n "${CLAUDECODE:-}" ]; then cag=claude-code
-  elif env | grep -q '^CODEX_'; then cag=codex
-  else cag=unknown; fi
   if { [ -n "$ros" ] && [ "$cos" != "$ros" ]; } || { [ -n "$rag" ] && [ "$cag" != "$rag" ]; }; then
     due_notice port "PORT CHECK AVAILABLE" "PORT CHECK AVAILABLE: this environment (os $cos, agent $cag) differs from the reference ($ros, $rag, $(sed -n 's/^reference-model: *//p' STEM_VERSION | head -1)); offer the port-check skill once, do not start unasked"
   fi
@@ -229,4 +229,15 @@ esac
 [ "${STEM_TRON:-}" = 1 ] && [ "${STEM_TRON_ROLE:-}" != evaluator ] && { echo; echo "TRON MODE: unattended run, one task per session, no questions to the user: duties in R-TRON (sed -n \"/<!-- RULE:R-TRON:START -->/,/<!-- RULE:R-TRON:END -->/p\" docs/agent/TRON.md)"; }
 # TASK-484 extension point: project-owned scripts/local/session-start-extra.sh adds its own lines (stdout is shown); never edit this file for that
 [ -f scripts/local/session-start-extra.sh ] && { echo; bash scripts/local/session-start-extra.sh 2>/dev/null; }
+# TASK-666: Claude Code lists skills and agents with descriptions itself; Codex drops the descriptions when there are many skills
+# (CODEX_THREAD_ID: a Codex started from a Claude Code shell inherits CLAUDECODE)
+if [ -z "$tron" ] && { [ "$cag" != claude-code ] || [ -n "${CODEX_THREAD_ID:-}" ]; }; then
+  tl=$(for f in .claude/skills/*/SKILL.md .claude/agents/*.md; do
+    [ -f "$f" ] || continue
+    case "$f" in (*/SKILL.md) n=$(basename "$(dirname "$f")") ;; (*) n="agent $(basename "$f" .md)" ;; esac
+    sed -n 's/^description: *//p' "$f" | head -1 | tr -d '\r' | awk -v n="$n" '/not for interactive use/ { next }
+      { if (match($0, /Use (when|for|before|after) /)) $0 = substr($0, RSTART); sub(/\. .*/, ""); sub(/\.$/, ""); print "- " n ": " $0 }'
+  done)
+  [ -n "$tl" ] && { echo; echo "## skills and agents: when to use (read .claude/skills/<name>/SKILL.md; without agent support give a subagent .claude/agents/<name>.md as instructions)"; printf '%s\n' "$tl"; }
+fi
 echo; echo "Rules: see AGENTS.md; further rules by ID via docs/agent/OPERATING_MODEL.md"
