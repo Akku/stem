@@ -29,7 +29,7 @@ while IFS= read -r -d '' f; do
   case "$f" in backlog/tasks/*.md) tasks+=("$f") ;; esac
 done < <(git diff --cached --name-only --diff-filter=AMRC -z)
 if [ ${#tasks[@]} -gt 0 ]; then
-  # TASK-652/658: the checks below read worktree files. A staged XL or Done task must therefore equal the worktree,
+  # TASK-652/658: the checks below read the staged task files from the worktree. A staged XL or Done task must therefore equal it,
   # or an unstaged version (also a removed file) would mask what is really committed.
   for f in "${tasks[@]}"; do
     if ! git diff --quiet -- "$f" && { git show ":$f" | is_xl - || git show ":$f" | grep -q -E "$ST_DONE_RE"; }; then
@@ -37,7 +37,8 @@ if [ ${#tasks[@]} -gt 0 ]; then
       exit 1
     fi
   done
-  if ! out=$(scripts/check-backlog.sh "${tasks[@]}" 2>&1); then
+  # TASK-659: dependencies and duplicate IDs concern other task files, so those are read from the index.
+  if ! out=$(STEM_CHECK_INDEX=1 scripts/check-backlog.sh "${tasks[@]}" 2>&1); then
     echo "pre-commit: backlog check failed:" >&2
     echo "$out" | sed 's/^/  /' >&2
     echo "Finish the task (check the boxes or move open work into a follow-up task and say so in the notes) or keep it in the active status ($ST_ACTIVE)." >&2

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """TASK-481: the per-task Done checks (and the XL gates, TASK-641) of scripts/check-backlog.sh in ONE process (the shell loop spawned ~15 processes per Done task).
-Usage: check-backlog-done.py FILE...   (env STEM_PLAN_CHECK_SINCE, STEM_XL_COUNT=0 skips running XL counters, STEM_XL_TIMEOUT seconds; run from the repository root)
+Usage: check-backlog-done.py FILE...   (env STEM_PLAN_CHECK_SINCE, STEM_XL_COUNT=0 skips running XL counters, STEM_XL_TIMEOUT seconds, STEM_CHECK_INDEX=1 reads dependencies from the index; run from the repository root)
 Prints problem lines as the shell did. Exit 1 when a problem was printed."""
 import os, pathlib, re, subprocess, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
@@ -133,21 +133,37 @@ def xl_problems(path, text, tid):
     return ["size-XL task Done but " + p for p in out]
 
 
+def task_key(path):
+    """(lowercase prefix, number without leading zeros) of a task file name, or None."""
+    name = os.path.basename(path)
+    m = re.match(r"^(.*)-0*([^-]*)$", name.split(" - ")[0].lower()) if " - " in name else None
+    return (m.group(1), m.group(2)) if m else None
+
+
 def main(files):
     texts = {}
     for f in files:
         if os.path.isfile(f):
             texts[f] = open(f, errors="replace").read()
-    # dependency lookup over every task file: (lowercase prefix, number without leading zeros) -> status
+    # dependency lookup over every task file: task_key -> status
     status_by_key = {}
     for p in pathlib.Path("backlog/tasks").glob("*.md"):
-        key = p.name.split(" - ")[0].lower() if " - " in p.name else None
-        m = re.match(r"^(.*)-0*([^-]*)$", key) if key else None
-        if m and (m.group(1), m.group(2)) not in status_by_key:
+        key = task_key(p.name)
+        if key and key not in status_by_key:
             t = texts.get(str(p)) or texts.get("./" + str(p))
             if t is None:
                 t = p.read_text(errors="replace")
-            status_by_key[(m.group(1), m.group(2))] = field(t, "status")
+            status_by_key[key] = field(t, "status")
+    # TASK-659: the commit hook judges a dependency by what is committed; a file only in the work folder is not Done there
+    index = bool(os.environ.get("STEM_CHECK_INDEX"))
+    committed = {task_key(p): p for p in git("ls-files", "-z", "--", ":(glob)backlog/tasks/*.md").split("\0") if task_key(p)} if index else {}
+
+    def dep_status(key):   # None: no such task
+        if not index:
+            return status_by_key.get(key)
+        if key in committed:
+            return field(git("show", ":" + committed[key]), "status")
+        return "" if key in status_by_key else None
     bad = 0
     for f in files:
         text = texts.get(f)
@@ -183,9 +199,9 @@ def main(files):
             if not dep or "-" not in dep:
                 continue
             pre, num = dep.lower().rsplit("-", 1)
-            st = status_by_key.get((pre, num.lstrip("0") if num.lstrip("0") else ""))
+            st = dep_status((pre, num.lstrip("0")))
             if st is not None and st != ST.done:
-                print(f"{tid}: Done but depends on {dep} which is not Done"); bad = 1
+                print(f"{tid}: Done but depends on {dep} which is not Done" + (" in this commit" if index else "")); bad = 1
     return bad
 
 

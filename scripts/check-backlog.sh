@@ -1,16 +1,21 @@
 #!/usr/bin/env bash
 # Reports backlog inconsistencies: Done tasks with unchecked acceptance/DoD boxes, Done tasks whose dependencies are not Done, decision records (ADR) without the required sections or status.
 # Usage: scripts/check-backlog.sh [task-file ...]   (default: all tasks). Exit 1 when something is found.
+# STEM_CHECK_INDEX=1 (the commit hook, TASK-659): dependency status and duplicate IDs are (also) read from the index, i.e. what is being committed.
 set -u
 cd "$(dirname "$0")/.." || exit 1
 . scripts/lib/status.sh   # TASK-484: status names (ST_TODO/ST_ACTIVE/ST_DONE) from backlog/config.yml or scripts/local/status.conf
 files=("$@"); [ ${#files[@]} -gt 0 ] || files=(backlog/tasks/*.md)
-status_of() { awk '/^status:/{sub(/^status: */,""); print; exit}' "$1" | sed "s/\r\$//; s/^['\"]//; s/['\"]\$//"; }
+status_of() { awk '/^status:/{sub(/^status: */,""); print; exit}' "$@" | sed "s/\r\$//; s/^['\"]//; s/['\"]\$//"; }
 bad=0
+index=${STEM_CHECK_INDEX:-}
 # Duplicate task IDs (e.g. two sessions or two projects creating the same number): always checked across all tasks, including
 # archived and completed ones: backlog.md 1.57+ makes 'task list' and 'search' exit with an error while any duplicate exists (TASK-488).
 idf=(); for f in backlog/tasks/*.md backlog/archive/tasks/*.md backlog/completed/*.md; do [ -f "$f" ] && idf+=("$f"); done   # an unmatched glob would stop BSD awk
-dups=""; [ ${#idf[@]} -gt 0 ] && dups=$(awk -F': ' 'FNR==1{n=0} /^id:/&&!n{print tolower($2); n=1}' "${idf[@]}" | sort | uniq -d)
+# The commit hook also counts the index alone: a staged duplicate whose file is gone from the work folder would else be committed.
+dups=$({ [ ${#idf[@]} -gt 0 ] && awk -F': ' 'FNR==1{n=0} /^id:/&&!n{print tolower($2); n=1}' "${idf[@]}" | sort | uniq -d
+  [ -n "$index" ] && git grep -z --cached --no-color -E '^id:' -- ':(glob)backlog/tasks/*.md' ':(glob)backlog/archive/tasks/*.md' ':(glob)backlog/completed/*.md' \
+    | tr '\0' '\001' | awk -F'\001' '!seen[$1]++ { v=$NF; sub(/^id: */,"",v); print tolower(v) }' | sort | uniq -d; } | tr -d '\r' | sort -u)
 for d in $dups; do echo "duplicate task id: $d (backlog.md 1.57+ refuses 'task list' until repaired: 'backlog doctor' previews a repair)"; bad=1; done
 # TASK-485: Done tasks stay in backlog/tasks (R-BACKLOG); 'backlog cleanup' and 'backlog task archive' move them to backlog/completed (2.0) or backlog/archive/tasks (1.54-1.57) and the scripts would no longer see them.
 for f in backlog/completed/*.md backlog/archive/tasks/*.md; do
@@ -119,8 +124,13 @@ for f in "${files[@]}"; do
   fi
   for dep in $(awk '/^dependencies:/{d=1; next} d&&/^  - /{print $2; next} d{exit}' "$f"); do
     pre=$(echo "${dep%-*}" | tr 'A-Z' 'a-z'); n=${dep##*-}   # honours custom task prefixes and zero-padded ids
-    df=$(find backlog/tasks -maxdepth 1 -name '*.md' 2>/dev/null | grep -iE "/${pre}-0*${n} -" | head -1)
-    if [ -n "$df" ] && [ "$(status_of "$df")" != "$ST_DONE" ]; then echo "$id: Done but depends on $dep which is not Done"; bad=1; fi
+    df=$(find backlog/tasks -maxdepth 1 -name '*.md' 2>/dev/null | grep -iE "/${pre}-0*${n} -" | head -1); cf=""
+    [ -z "$index" ] || cf=$(git ls-files -z -- ':(glob)backlog/tasks/*.md' | tr '\0' '\n' | grep -iE "/${pre}-0*${n} -" | head -1)
+    if [ -n "$cf" ]; then ds=$(git show ":$cf" | status_of)
+    elif [ -z "$df" ]; then continue
+    elif [ -n "$index" ]; then ds=""   # only in the work folder: not Done in this commit
+    else ds=$(status_of "$df"); fi
+    [ "$ds" = "$ST_DONE" ] || { echo "$id: Done but depends on $dep which is not Done${index:+ in this commit}"; bad=1; }
   done
 done
 }

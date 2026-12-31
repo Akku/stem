@@ -2653,6 +2653,45 @@ class PreCommit(SandboxRepo):
         run(["git", "mv", "backlog/tasks/task-1 - x.md", "backlog/tasks/task-1 - renamed.md"], self.repo)
         r = self.commit_index(); self.assertEqual(r.returncode, 0, r.stderr)
 
+    def dep_task(self, n, status, deps=(), name=None):
+        d = self.repo / "backlog/tasks"; d.mkdir(parents=True, exist_ok=True); f = d / f"{name or f'task-{n} - Prüfung'}.md"
+        lines = "".join(f"  - TASK-{x}\n" for x in deps)
+        f.write_text(f"---\nid: TASK-{n}\nstatus: {status}\n" + (f"dependencies:\n{lines}" if deps else "")
+                     + "---\n\n- [x] #1 works\n<!-- SECTION:NOTES:BEGIN -->\nrun.sh t PASS x.log\n<!-- SECTION:NOTES:END -->\n")
+        return f
+
+    def each_implementation(self):   # TASK-659: the python check and the shell fallback must behave the same
+        run(["git", "config", "core.hooksPath", "scripts/githooks"], self.repo)
+        self.assertEqual(self.commit("init").returncode, 0)
+        for python in (True, False):
+            if not python:
+                run(["git", "rm", "-q", "scripts/check-backlog-done.py"], self.repo); self.assertEqual(self.commit_index().returncode, 0)
+            yield python
+            run(["git", "rm", "-rqf", "--ignore-unmatch", "backlog/tasks"], self.repo); shutil.rmtree(self.repo / "backlog/tasks", ignore_errors=True)
+            run(["git", "commit", "-qm", "TASK-1: clear", "--allow-empty"], self.repo, self.env)
+
+    def test_dependency_status_is_read_from_the_commit(self):  # TASK-659
+        for python in self.each_implementation():
+            for staged in ("To Do", None):   # the dependency is Done in the work folder only: committed as To Do, or not committed at all
+                dep = self.dep_task(2, staged or "Done")
+                if staged: run(["git", "add", str(dep)], self.repo)
+                self.dep_task(2, "Done")
+                run(["git", "add", str(self.dep_task(1, "Done", deps=(2,)))], self.repo)
+                r = self.commit_index()
+                self.assertNotEqual(r.returncode, 0, f"python={python} {staged}"); self.assertIn("depends on TASK-2 which is not Done", r.stderr)
+                run(["git", "rm", "-rqf", "--cached", "--ignore-unmatch", "backlog/tasks"], self.repo)
+            run(["git", "add", str(self.dep_task(2, "Done"))], self.repo); self.assertEqual(self.commit_index().returncode, 0)
+            self.dep_task(2, "To Do")   # reopened in the work folder only: the commit still holds it as Done
+            run(["git", "add", str(self.dep_task(1, "Done", deps=(2,)))], self.repo)
+            r = self.commit_index(); self.assertEqual(r.returncode, 0, f"python={python} {r.stderr}")
+
+    def test_duplicate_ids_are_read_from_the_commit(self):  # TASK-659
+        for python in self.each_implementation():
+            a = self.dep_task(2, "To Do", name='task-2 - a "quoted" one'); b = self.dep_task(2, "To Do", name="task-2 - b")
+            run(["git", "add", str(a), str(b)], self.repo); b.unlink()
+            r = self.commit_index()
+            self.assertNotEqual(r.returncode, 0, f"python={python}"); self.assertIn("duplicate task id: task-2", r.stderr)
+
     def test_secret_files_and_stripe_keys_are_rejected(self):
         run(["git", "config", "core.hooksPath", "scripts/githooks"], self.repo)
         self.assertEqual(self.commit("init").returncode, 0)
