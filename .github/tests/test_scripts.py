@@ -1868,7 +1868,7 @@ class SessionStart(SandboxRepo):
         b = self.notice("b.md", "".join(f"line {i}\n" for i in range(1, 62)))
         self.notice("data.json", "not a notice")
         out = self.start()
-        self.assertIn("## agent notices", out); self.assertIn("do not delete a tool's state file", out)
+        self.assertIn("## agent notices", out); self.assertIn("never edit or delete them", out); self.assertIn("read each in full, even unchanged", out)
         self.assertIn("--- .agent-notices/tool run.md\n# Nightly run\n- 2 commits", out)
         self.assertIn("line 60\n(cut after 60 lines", out); self.assertNotIn("line 61", out)
         self.assertNotIn("not a notice", out)
@@ -1881,7 +1881,7 @@ class SessionStart(SandboxRepo):
         self.assertIn("--- .agent-notices/shodan.md\n# SHODAN\n## batch-skipped", first)
         second = self.start(quiet)
         self.assertNotIn("Seit: 2026-12-16", second)
-        self.assertIn("--- .agent-notices/shodan.md: unchanged since shown earlier (1 entr(y/ies))", second)
+        self.assertIn("--- .agent-notices/shodan.md: unchanged since shown earlier (1 entr(y/ies)); read it in full", second)
         f.write_text(f.read_text().replace("4 Läufe", "5 Läufe"))
         self.assertIn("Seit: 2026-12-16, 5 Läufe", self.start(quiet))
         self.assertIn("unchanged since shown earlier", self.start(quiet))
@@ -1896,7 +1896,7 @@ class SessionStart(SandboxRepo):
         for _ in range(2):  # shown in full every time until the agent deletes it
             out = self.start(quiet)
             self.assertIn("--- .agent-notices/shodan-2026-12-16T06-36-19.md\n# SHODAN-Hinweis", out)
-        self.assertIn("delete only timestamped files", out); self.assertTrue(old.exists())
+        self.assertIn("except timestamped", out); self.assertTrue(old.exists())
 
     def test_agent_notices_skip_symlinks(self):
         (self.repo / "outside.txt").write_text("private file content\n")

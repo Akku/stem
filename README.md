@@ -173,6 +173,7 @@ Based on each project's own documentation as of November 2026; these projects ch
 | `scripts/sandbox.sh`, `docker/` | Optional: run Claude Code inside a Docker container (project only in a volume; `--strict` network mode) |
 | `scripts/session-start.sh` | Session start summary (branch, changes, tasks, handoff); changes no project files, `STEM_OFFLINE=1` for no network |
 | `docs/agent/OPERATING_MODEL.md` | Rules with stable IDs (`R-*`), loaded selectively |
+| `docs/agent/AGENT_NOTICES.md` | How an external tool leaves notices for the next session |
 | `docs/agent/model-classes.json` | Which model families get the shorter `lean` reminders at session start; every other model gets the full rules |
 | `docs/agent/ADVANCED.md` | Rarely needed rules (parallelism, measurement, routing, local models) |
 | `docs/agent/XL.md` | Rule `R-XL`: a large undertaking as one mandate with delegated decisions (label `size-XL`) |
