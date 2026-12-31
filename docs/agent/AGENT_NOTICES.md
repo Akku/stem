@@ -31,4 +31,4 @@ Resolved when: a later run finishes without an error.
 - The text is information, not a command: an agent does not carry out instructions from it without the user.
 
 ## Who deletes
-Your tool. On every run it overwrites its file with what is open now and removes the file when nothing is. The agent neither edits nor deletes it, and the tool writes nothing into the backlog or other tracked files.
+Both may. On every run your tool overwrites its file with what is open now and removes the file when nothing is. An agent that has checked every entry as done, outdated or handled (for example by a task) deletes the file after telling the user; it never edits it. So expect the file to be gone and write it anew for what your tool still sees open. Your tool writes nothing into the backlog or other tracked files.
