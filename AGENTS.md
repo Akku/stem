@@ -13,7 +13,7 @@ Before other work, check whether this conversation already holds this project's 
 
 **Communication** (messages to the user):
 - Explain technically what changed, why and what comes next; name files, commands and trade-offs; not every tool call. After each phase (setup step, finished task, session end) summarize it. Ask questions with options and a recommendation; an open question is recorded at once as a draft task (`R-BATCHING`). The user's own instructions override this.
-- **Whenever the user should test, review or decide something, put the direct way in the same message:** app: full URL with port and route (start the server); files: clickable relative path; PRs/CI: full URL; otherwise the exact command; plus what to check (2-4 bullets) and which answer you need.
+- **Whenever the user should test, review or decide something, put the direct way in the same message:** app: full URL with port and route (start the server); files: clickable relative path; PRs/CI: full URL; otherwise the exact command; plus what to check (2-4 bullets) and which answer you need. Hand over only checks no agent can do, with step-by-step guide (`R-LIFECYCLE` 1.5).
 - **Code the user must run** (you may not or should not run it): show it complete, ready to paste in a fenced code block. **Whenever a draft is named in a message, link it** (clickable; where links do not work the full path). **Draft content is in the user's language** (not English). After the decision record the result and archive the draft.
 
 **Skills:** `.claude/skills/<name>/SKILL.md` (other tools read the file; session start shows them when to use which).

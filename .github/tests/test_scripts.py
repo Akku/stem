@@ -841,6 +841,61 @@ class UserWaits(SandboxRepo):  # TASK-594: ACs marked [user] (R-LIFECYCLE 1.5), 
         self.assertIn("USER WAITS: 1 AC(s)", run(["bash", "scripts/session-start.sh"], self.repo, {**self.env, "STEM_OFFLINE": "1"}).stdout)
 
 
+class UserCheckGuide(SandboxRepo):  # TASK-674: an AC only the user can check needs a guide once nothing else is open
+    GUIDE = "User check AC#2: the phone is a physical device\n1. Open http://localhost:1/x\n2. Tap Start\nExpect: a green tick\nAnswer: ok or what you saw"
+
+    def setUp(self):
+        super().setUp(); run(["git", "config", "core.hooksPath", "scripts/githooks"], self.repo)
+        self.assertEqual(0, self.commit("Initial commit").returncode)
+
+    def ut(self, one=" ", notes="", status="In Progress", title="T1", two="Check on the phone [user]"):
+        d = self.repo / "backlog/tasks"; d.mkdir(parents=True, exist_ok=True); f = d / f"task-1 - {title}.md"
+        f.write_text(f"---\nid: TASK-1\ntitle: {title}\nstatus: {status}\nlabels: []\n---\n\n<!-- AC:BEGIN -->\n- [{one}] #1 agent work\n- [ ] #2 {two}\n<!-- AC:END -->\n\n"
+                     f"- [ ] #1 a DoD box\n\n<!-- SECTION:NOTES:BEGIN -->\n{notes}\n<!-- SECTION:NOTES:END -->\n", encoding="utf-8")
+        return f
+
+    def ok(self, msg="TASK-1: x", env=None):
+        run(["git", "add", "-A"], self.repo); r = run(["git", "commit", "-qm", msg], self.repo, env); self.assertEqual(0, r.returncode, r.stderr); return r.stderr
+
+    def refused(self, text="TASK-1: only user checks are open, but AC#2 has no guide"):
+        r = self.commit("TASK-1: x"); self.assertNotEqual(0, r.returncode); self.assertIn(text, r.stderr)
+
+    def test_commit_that_leaves_only_user_checks_needs_the_guide(self):
+        self.ut(); self.assertNotIn("guide", self.ok())        # agent work still open: no guide yet
+        self.ut("x"); self.refused()
+        for bad in ("User check AC#2:", "User check AC#2: <reason>\n1. Open it", "User check AC#2: a phone", "User check AC#1: a phone\n1. Open it",
+                    "User check AC#2: a phone\nUser check AC#3: b\n1. Open it", "User check AC#2: a phone\n\nReview findings:\n1. other"):
+            self.ut("x", bad); self.refused()
+        self.ut("x", self.GUIDE); self.assertNotIn("guide", self.ok())
+
+    def test_other_states_do_not_need_it(self):
+        for kw in ({"status": "To Do"}, {"two": "more agent work"}, {"two": "the hook counts `[user]` ACs"}):
+            self.ut("x", **kw); self.assertNotIn("guide", self.ok())
+
+    def test_probe_custom_status_and_marker_forms(self):
+        f = self.ut(two="[User] phone"); f.write_text(f.read_text().replace("#1 agent work", "#1 hook fires [probe: TASK-1#1]")); self.refused()
+        self.ut("x", "### **User check AC#2:** a phone that\nis not here\n\n1. Open it"); self.ok()
+        self.ut(" "); self.ok(); self.ut("x", status="Review"); self.refused()
+
+    def test_task_already_waiting_only_gets_a_notice(self):  # label edits by tools on older tasks must still commit
+        f = self.ut("x"); run(["git", "add", "-A"], self.repo); run(["git", "commit", "-qnm", "TASK-1: old"], self.repo)
+        f.write_text(f.read_text() + "\nedited\n"); self.assertIn("notice: TASK-1: only user checks are open, but AC#2 has no guide", self.ok())
+        f.unlink(); self.ut("x", title="Renamed"); self.assertIn("notice:", self.ok())
+
+    def test_tron_run_gets_a_notice(self):
+        self.ut("x"); self.assertIn("notice: TASK-1: only user checks", self.ok(env={"STEM_TRON_RUN": "r1"}))
+
+    def test_scan_of_all_tasks_is_silent(self):
+        self.ut("x"); r = run(["bash", "scripts/check-backlog.sh"], self.repo, self.env)
+        self.assertEqual(0, r.returncode); self.assertNotIn("guide", r.stdout)
+
+    def test_user_waits_counts_missing_guides(self):
+        waits = lambda *a: run([sys.executable, "scripts/user-waits.py", *a], self.repo, self.env).stdout
+        self.ut("x"); self.assertIn("1 without a guide", waits()); self.assertIn("1 without a guide", waits("--stale", "-1"))
+        self.ut("x", self.GUIDE); self.assertNotIn("guide", waits())
+        self.ut(" "); self.assertNotIn("guide", waits())
+
+
 class UpdateClassify(Sandbox):  # TASK-564
     MAN = "---\nname: {n}\npurpose: p\nwhen_useful: w\nversion: 1\nfiles:\n  - scripts/{n}.py\n---\n"
 

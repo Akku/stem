@@ -5,6 +5,7 @@ Prints problem lines as the shell did. Exit 1 when a problem was printed."""
 import os, pathlib, re, subprocess, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 import stem_status
+import user_checks
 ST = stem_status.load()   # TASK-484: status names
 
 since_pc = os.environ.get("STEM_PLAN_CHECK_SINCE", "2026-11-30")
@@ -33,13 +34,31 @@ def git(*args):
     return r.stdout if r.returncode == 0 else ""
 
 
-def was_done(path):
-    """True when HEAD, or the branch being merged, already holds this task (found by its ID, a retitled task gets a new file name) as Done."""
+def committed_versions(path):
+    """Texts of this task in HEAD and in the branch being merged (found by its ID, a retitled task gets a new file name)."""
     prefix = os.path.basename(path).split(" - ")[0] + " - "   # completed/archive: a Done task moved back to backlog/tasks was accepted before
     old = [f"{ref}:{p}" for ref in ("HEAD", "MERGE_HEAD")
            for p in git("ls-tree", "-r", "-z", "--name-only", ref, "backlog/tasks", "backlog/completed", "backlog/archive/tasks").split("\0")
            if os.path.basename(p).startswith(prefix)]
-    return any(field(git("show", p), "status") == ST.done for p in old)
+    return [git("show", p) for p in old]
+
+
+def was_done(path):
+    """True when HEAD, or the branch being merged, already holds this task as Done."""
+    return any(field(t, "status") == ST.done for t in committed_versions(path))
+
+
+def guide_problem(path, text, tid):
+    """(line, refuse) when only user checks are open and a guide is missing (R-LIFECYCLE 1.5, TASK-674). Refuses the commit that reaches this state;
+    a task that was there before (tools edit its labels) and a Tron run only get a notice."""
+    lacks = lambda t: user_checks.missing_guides(t, tid, field(t, "status"), ST)
+    nums = lacks(text)
+    if not nums:
+        return "", False
+    line = (f"{tid}: only user checks are open, but {', '.join('AC#' + n for n in nums)} has no guide. First check it yourself or with an independent agent if any can; "
+            "otherwise add the notes block: line 'User check AC#n: <why no agent can>' (these words stay English), directly below it the steps '1. ...' (R-LIFECYCLE 1.5)")
+    old = bool(os.environ.get("STEM_TRON_RUN")) or any(lacks(t) for t in committed_versions(path))
+    return ("notice: " if old else "") + line, not old
 
 
 def xl_counter(tid):
@@ -167,9 +186,15 @@ def main(files):
     bad = 0
     for f in files:
         text = texts.get(f)
-        if text is None or field(text, "status") not in (ST.done, ST.active):
+        if text is None:
             continue
         tid = field(text, "id")
+        if index:   # only in the commit hook; a scan of all tasks stays silent
+            line, refuse = guide_problem(f, text, tid)
+            if line:
+                print(line); bad = 1 if refuse else bad
+        if field(text, "status") not in (ST.done, ST.active):
+            continue
         if is_xl(text):
             for p in xl_problems(f, text, tid):
                 print(f"{tid}: {p}; R-XL, docs/agent/XL.md"); bad = 1

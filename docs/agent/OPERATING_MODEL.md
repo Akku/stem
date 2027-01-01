@@ -125,7 +125,28 @@ Missing evidence should remain clearly open with a concrete continuation point.
 
 An AC that can only be proven by later real use may carry a usage probe (`[probe: <task>#<ac>]`, `docs/agent/PROBES.md`): the task may then close with that AC open, and the agent closes it when session start reports the probe as fired (mandatory, not a hint): tick the AC, write the evidence line, and remove marker AND `probe.py fire` call in the same commit, so productive code stays free of probes; a call whose AC is closed or lost its marker is reported as stray (`probe.py stray`). The retro sets probes on waiting tasks by default (retro skill, section Usage probes). Never for wording, design or decision approvals, which stay with the user.
 
-An AC that waits for an action only the user can take (a check on a device, real data, an approval) carries the marker `[user]` in its AC text, set when that becomes clear. Its age counts from the first commit that added that AC text; `scripts/user-waits.py` reports count and oldest age to the retro and one session-start line once an AC waits longer than 14 days. Then ask the user again, or record why it still waits.
+**The agent checks, the user only what no agent can.** Before you mark an AC `[user]` or ask the user to test something, try it yourself: run it, open it in a browser or simulator, take a screenshot and look at it, build test data, call the real service read-only. Where the check must be independent, give it to the `reviewer` agent (`R-REVIEW`). That a check is visual, manual or laborious is no reason to hand it over. Only these stay with the user:
+- a decision, approval or judgement of taste;
+- a physical device, place or person the agent cannot reach;
+- the user's own login, permission or secret, or an action the agent must not take;
+- real data the agent must not read (first let a script check it that prints only counts or ok/failed; then the user at most starts it);
+- use over time in the user's daily work (usage probe first, see above).
+
+Split an AC that is only partly such a case: the agent's part becomes its own AC and is checked now. The part that stays with the user carries the marker `[user]` at the start or end of its AC text, set when that becomes clear.
+
+**Guide for the remaining checks.** Not when the task is written: write it once only `[user]` ACs are open in the task (ACs waiting for a usage probe aside). One block per AC in the notes, in the user's language, for someone who does not know the code; only the words `User check AC#n:` stay as they are, and step 1 follows directly:
+
+```text
+User check AC#2: <why no agent can check it, and what was already checked>
+1. <where to start: full URL, app and menu path, or the complete command>
+2. <one action per step, with the exact label of the button or field and example input>
+Expect: <what is visible when it works; what counts as wrong>
+Answer: <what to reply, e.g. "AC 2 ok", or what to report otherwise>
+```
+
+Prepare everything beforehand (server running, test data, file at hand), walk the steps yourself as far as you can, and explain technical terms. Put the whole guide in the message to the user, not only a pointer to the task. The commit hook refuses the commit that leaves only `[user]` ACs open in an active task without these guides (a task already in that state and a Tron run get a notice; without `python3` nothing is checked).
+
+The age of a `[user]` AC counts from the first commit that added that AC text; `scripts/user-waits.py` reports count and oldest age to the retro and one session-start line once an AC waits longer than 14 days. Then check again whether an agent can do it by now, ask the user with the guide, or record why it still waits.
 
 ### 1.6 Complete with evidence, not activity narration
 

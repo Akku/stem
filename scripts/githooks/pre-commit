@@ -41,7 +41,7 @@ if [ ${#tasks[@]} -gt 0 ]; then
   if ! out=$(STEM_CHECK_INDEX=1 scripts/check-backlog.sh "${tasks[@]}" 2>&1); then
     echo "pre-commit: backlog check failed:" >&2
     echo "$out" | sed 's/^/  /' >&2
-    echo "Finish the task (check the boxes or move open work into a follow-up task and say so in the notes) or keep it in the active status ($ST_ACTIVE)." >&2
+    echo "Done refused: finish the task (check the boxes or move open work into a follow-up task and say so in the notes) or keep it in the active status ($ST_ACTIVE)." >&2
     exit 1
   fi
   [ -z "$out" ] || echo "$out" | sed 's/^/pre-commit: /' >&2   # notices (exit 0)

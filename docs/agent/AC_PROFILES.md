@@ -4,7 +4,7 @@ Read only when the retro topic `ac-profile` is given, or to check what the proje
 
 | Profile | How many ACs | What an AC covers | Evidence | Typical project |
 | --- | --- | --- | --- | --- |
-| light | as few as the task allows; only what the user needs to see | the result the user can see or use; no edge cases | E1 is enough, the user may check by hand | private, hobby, prototype, learning |
+| light | as few as the task allows; only what the user needs to see | the result the user can see or use; no edge cases | E1 is enough | private, hobby, prototype, learning |
 | standard | enough to cover the result and the main error or boundary case; depends on the task | result plus the main error or boundary case; each AC checkable by a command or a short look | E2 where code runs, E1 for docs and design | team or product work, default |
 | strict | as many as the requirements need: every required behaviour traceable to an AC | each behaviour, error and edge case, relevant non-functional limits (performance, data, security) | E2 for every code AC with a reproducible pointer; open if not proven | scientific, regulated, safety-relevant, libraries others depend on |
 
