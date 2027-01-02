@@ -142,6 +142,7 @@ case $cmd in
     echo "max: $max, started: $(started), worktree: $(cat "$state/worktree")"
     if [ "$max" = open ]; then echo "remaining at each start: $(for ((i = 1; i <= $(started); i++)); do get "started-$i/remaining"; done | tr '\n' ' ')"; fi
     id=$(get "started-$(started)/id"); config=$(get config)
+    # shellcheck disable=SC2016  # the quotes are part of the command shown to the user
     echo "newest session: ${id:-none}; end it: ${config:+CLAUDE_CONFIG_DIR='$config' }claude stop ${id:-<id>}"
     if pid=$(watcher); then echo "watcher: running ($pid)"
     elif [[ $max = open && ! -e $state/finished && ! -e $state/stop && ! -e $state/paused ]]; then
