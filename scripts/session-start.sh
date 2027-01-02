@@ -133,7 +133,7 @@ if [ -z "$tron" ] && [ -d backlog/tasks ] && [ "$ST_ACTIVE" != "$ST_TODO" ]; the
     echo "XL mandate $(sed -n 's/^id: *//p' "$f" | head -1 | tr -d "\r'\""): ${rem:-Remaining: not noted yet} (read docs/agent/XL.md before continuing, \`R-XL\`)"
   done < <(grep -liE 'size-xl' backlog/tasks/*.md 2>/dev/null)
 fi
-# retro due hint: Done tasks changed since the last retro notes commit (docs/agent/retros/YYYY-MM-DD.md)
+# retro due hint: Done tasks changed since the last retro notes commit (docs/agent/retros/YYYY-MM-DD.md), size-XL counts 3
 if [ -d backlog/tasks ]; then
   # shellcheck disable=SC2010  # names are fixed YYYY-MM-DD[a-z].md files; the grep is the filter
   lr=$(ls docs/agent/retros 2>/dev/null | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}[a-z]?\.md$' | sort | tail -1)
@@ -142,7 +142,8 @@ if [ -d backlog/tasks ]; then
   n=0; . "$(dirname "$0")/done-since.sh"
   for f in backlog/tasks/task-*.md; do
     [ -f "$f" ] || continue
-    done_since "$f" "$since" && n=$((n+1))
+    done_since "$f" "$since" || continue
+    if is_xl "$f"; then n=$((n+3)); else n=$((n+1)); fi   # an XL mandate weighs three tasks (R-RETRO)
   done
   if [ -n "$lr" ] && grep -q '^## First retro' docs/agent/NEXT_RETRO.md 2>/dev/null; then
     due_notice retro-open "RETRO OPEN ITEMS" "RETRO OPEN ITEMS: retro notes exist but the 'First retro' section of docs/agent/NEXT_RETRO.md is still there; process it at the next retro (do not start unasked)"
