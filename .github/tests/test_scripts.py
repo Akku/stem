@@ -1891,7 +1891,7 @@ class ScopedDispatch(Sandbox):
                 self.assertEqual(list(self.dispatch.iterdir()), [], r.stdout)
 
     def test_explicit_full_mode_checks_all_enabled_suites_without_a_base(self):
-        self.assert_dispatch({"test_scripts.py", "test_retro_run.py", "test_tron.py"},
+        self.assert_dispatch({"test_scripts.py", "test_retro_run.py", "test_tron.py", "test_xl_chain.py"},
                              mode="full", STEM_CHECK_ALL="1", STEM_CHECK_BASE="missing")
 
 
