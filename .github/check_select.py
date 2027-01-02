@@ -3,10 +3,11 @@ select(changed) returns the fixture files affected by the listed paths.
 classes(root, fname, changed, base) narrows one of those files to test classes (TASK-643); None means the whole file."""
 import ast, fnmatch, os, pathlib, re, subprocess, tempfile
 
-ALL = ("test_scripts.py", "test_retro_run.py", "test_tron.py")
+ALL = ("test_scripts.py", "test_retro_run.py", "test_tron.py", "test_xl_chain.py")
 TRON = ("scripts/tron.py", "scripts/session-start.sh", "scripts/githooks/pre-commit", "scripts/githooks/commit-msg",
         ".github/tests/test_tron.py", ".claude/agents/", ".claude/skills/tron/",
         "docs/agent/DECISION_FRAME.md", "docs/agent/INVARIANTS.md", "docs/agent/PRECEDENTS.md", "docs/agent/TRON.md")
+XL_CHAIN = ("scripts/xl-chain.sh", "scripts/xl-watch.py", ".github/tests/test_xl_chain.py")
 RETRO = ("scripts/retro-run.py", ".github/tests/test_retro_run.py", "docs/agent/retro-topics",
          "docs/agent/retro-steps.json", ".claude/skills/retro/", ".claude/skills/stem-update/SKILL.md")
 SCRIPTS = ("scripts/", ".github/tests/test_scripts.py", ".github/rule-reach.py", ".github/retired-names.py", ".github/task-ids.py", ".github/module-pointers.py", ".github/bump-version.sh",
@@ -20,6 +21,7 @@ def select(changed):
         if f.startswith(EVERYTHING): return set(ALL)
         if f.startswith(TRON): tests.add("test_tron.py")
         if f.startswith(RETRO): tests.add("test_retro_run.py")
+        if f.startswith(XL_CHAIN): tests.add("test_xl_chain.py")
         if f.startswith(SCRIPTS): tests.add("test_scripts.py")
         if fnmatch.fnmatch(f, ".claude/skills/*/SKILL.md") and not f.startswith(".claude/skills/tron/"): tests.add("test_scripts.py")
     return tests

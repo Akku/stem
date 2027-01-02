@@ -2,6 +2,8 @@
 __pycache__/
 *.pyc
 .agent-logs/
+# worktrees of a terminal chain (module xl-chain)
+.claude/worktrees/
 .claude/settings.local.json
 .claude/start-context-known.local.json
 # notices from tools outside a session (R-STATE); never committed

@@ -22,7 +22,7 @@ STEM_SCRIPTS = frozenset("""agent-logs.py check-backlog-done.py check-backlog.sh
 dependency-check.sh dependency-updates.py detach-reminder.py done-since.sh done_since.py handoff-leftovers.py hooklib.py
 hooks-sync.py large-read-warn.py memory-report.py metrics-explorer.html metrics-explorer.py module.py probe.py promote-check.sh proof-block.py
 reject-stats.py retro-meta-split.py retro-metrics.sh retro-multi-ids.py retro-run.py retro-task-metrics.py retro-topics.py review-lite.py run.sh run_stats.py
-sandbox.sh session-start.sh start-context.py stem-update-classify.py task-links.py task_derived.py transcripts.py tron.py user-waits.py wait-check.py""".split())
+sandbox.sh session-start.sh start-context.py stem-update-classify.py task-links.py task_derived.py transcripts.py tron.py user-waits.py wait-check.py xl-chain.sh xl-watch.py""".split())
 STEM_DIRS = ("scripts/hooks/", "scripts/githooks/", "scripts/lib/")
 
 # language -> file name patterns of a linter configuration, anywhere in the project's own files

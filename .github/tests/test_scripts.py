@@ -1726,6 +1726,7 @@ class CheckSelect(unittest.TestCase):
         self.assertEqual(self.sel("scripts/tron.py"), {"test_tron.py", "test_scripts.py"})
         self.assertEqual(self.sel("scripts/retro-run.py"), {"test_retro_run.py", "test_scripts.py"})
         self.assertEqual(self.sel("docs/agent/TRON.md"), {"test_tron.py"})
+        self.assertEqual(self.sel("scripts/xl-watch.py"), {"test_xl_chain.py", "test_scripts.py"})
 
     def test_shared_inputs_select_all_consumer_suites(self):
         for path in ("scripts/session-start.sh", "scripts/githooks/pre-commit", "scripts/githooks/commit-msg"):
@@ -1739,7 +1740,7 @@ class CheckSelect(unittest.TestCase):
                 self.assertEqual(self.sel(path), {"test_scripts.py", "test_retro_run.py"})
 
     def test_shared_checker_inputs_select_every_suite(self):
-        all_suites = {"test_scripts.py", "test_retro_run.py", "test_tron.py"}
+        all_suites = {"test_scripts.py", "test_retro_run.py", "test_tron.py", "test_xl_chain.py"}
         self.assertEqual(self.sel(".github/stem-check.py"), all_suites)
         self.assertEqual(self.sel("README.md", ".github/workflows/stem-check.yml"), all_suites)
 

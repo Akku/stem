@@ -24,6 +24,7 @@ Tron (`R-TRON`) instead runs a milestone of ready, separately checked tasks.
 The user's yes to this description is the plan approval for everything inside it. It replaces task-by-task approval, interviews and milestone pauses; security, evidence, review and commit rules stay.
 
 **Before the start:** a strong model coordinates (Opus, Astra or larger, effort high). In an existing project: own branch and green tests.
+**Terminal chain** (optional module, Claude Code): several fresh sessions instead of one that compacts. Offer it in the alignment when the work splits into blocks that each fit one session and need no user in between; read `docs/agent/XL_CHAIN.md` before offering or running it.
 **Changing or replacing something in use:** before the first change, record the old state of what the alignment named, in whatever form fits (measurement, screenshot, sample output, list of functions). Compare before the independent review; fix anything worse or ask the user.
 
 **Work loop**

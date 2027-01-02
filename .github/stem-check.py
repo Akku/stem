@@ -171,13 +171,15 @@ if changed is not None:
     selected = set(check_select.ALL) if full else check_select.select(changed)
     if "- tron: on - " not in _idx:
         selected.discard("test_tron.py")
+    if "- xl-chain: on - " not in _idx:
+        selected.discard("test_xl_chain.py")
     mode = "full" if full else "scoped"
     # TASK-643: a scoped run narrows each file to the affected test classes where that is safe.
     narrowed = {} if full else {t: check_select.classes(root, t, changed, base) for t in selected}
     print(f"stem-check: {mode} run, fixture tests: " + (", ".join(
         t + (f" (classes: {', '.join(sorted(narrowed[t]))})" if narrowed.get(t) else "") for t in sorted(selected)) or "none"))
 
-SHARDS = (("test_scripts.py", 6), ("test_retro_run.py", 1), ("test_tron.py", 6))
+SHARDS = (("test_scripts.py", 6), ("test_retro_run.py", 1), ("test_tron.py", 6), ("test_xl_chain.py", 4))
 jobs = {}
 for fname, n in SHARDS:
     if fname not in selected:
