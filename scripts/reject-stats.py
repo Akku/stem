@@ -22,6 +22,7 @@ HOOK_KINDS = [
     ("no evidence line", r"pre-commit: task set to Done without verify evidence"),
     ("open boxes", r"\S+: Done with \d+ unchecked box"),
     ("commit first line", r"commit-msg: first line must start"),
+    ("XS commit refused", r"commit-msg: (no .XS:. commits in a Tron run|cannot measure the .XS:. change|too large for .XS:.)"),
     ("no Plan check", r"\S+: size-\S+ task Done without a 'Plan check:' line"),
 ]
 HOOK_OTHER = r"pre-commit: (?:backlog check failed|refusing|an unattended run|a new script is staged|cannot|generated hook files|possible secrets)"

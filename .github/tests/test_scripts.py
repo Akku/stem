@@ -1194,6 +1194,25 @@ class CommitMsgHook(SandboxRepo):
             r = self.msg(text)
             self.assertEqual(r.returncode, 1, text); self.assertIn("TASK-<n>", r.stderr)
 
+    def test_xs_commits_are_limited_in_size(self):  # TASK-683
+        msg = self.repo / "msg"
+        msg.write_text("XS: fix typo\n")
+        def check(files, env=None):
+            run(["git", "reset", "-q"], self.repo)
+            for n, text in files.items():
+                (self.repo / n).write_bytes(text)
+                run(["git", "add", n], self.repo)
+            return run(["bash", str(self.repo / "scripts/githooks/commit-msg"), str(msg)], self.repo, env).returncode
+        run(["git", "add", "-A"], self.repo)
+        run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "Initial commit"], self.repo)
+        self.assertEqual(check({"a": b"1\n2\n3\n", "b": b"1\n2\n"}), 0)
+        self.assertEqual(check({"a": b"1\n2\n3\n4\n5\n6\n"}), 1)
+        self.assertEqual(check({"a": b"1\n", "b": b"1\n", "c": b"1\n"}), 1)
+        self.assertEqual(check({"bin": b"\x00\x01"}), 1)
+        self.assertEqual(check({"a": b"1\n"}, dict(os.environ, STEM_TRON_RUN="1")), 1)
+        msg.write_text("XS:\n")
+        self.assertEqual(check({"a": b"1\n"}), 1)
+
     def test_real_commit_blocked_and_allowed_with_hook(self):
         run(["git", "config", "core.hooksPath", "scripts/githooks"], self.repo)
         (self.repo / "a.txt").write_text("a\n"); run(["git", "add", "a.txt"], self.repo)
@@ -1245,6 +1264,9 @@ class RetroMetrics(SandboxRepo):
         out = run(["bash", "scripts/retro-metrics.sh", "2000-01-01"], self.repo, self.env).stdout
         self.assertIn("tasks: 1 done, 1 open", out)
         self.assertRegex(out, r"this repo: 2 commits, 0 handoff, 1 without task ID \(50 %\)")
+        (self.repo / "x.txt").write_text("y"); self.commit("XS: fix typo")
+        out = run(["bash", "scripts/retro-metrics.sh", "2000-01-01"], self.repo, self.env).stdout
+        self.assertRegex(out, r"this repo: 3 commits, 0 handoff, 1 without task ID \(33 %\).*, 1 XS")
 
     def test_since_time_applies_to_commits_and_accepted_tasks(self):
         self.task(1, updated="2026-10-23 08:00"); self.task(2, updated="2026-10-23 12:00")

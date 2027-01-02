@@ -39,7 +39,7 @@ STEM is a starting point for agent-driven development with Git and Backlog.md. Y
 
 - The agent explains what it does and why, summarizes each step and gives you a direct link whenever you should test or decide something. Say "answer more briefly" at any time; the first retro asks whether the amount was right.
 - If several related tasks are ready, the agent offers to work through them as a batch; you approve once.
-- Work is backlog-driven: every change is a task with acceptance criteria. View it with `backlog board` or `backlog browser`.
+- Work is backlog-driven: every change is a task with acceptance criteria (except very small ones you ask for, committed as `XS: ...`). View it with `backlog board` or `backlog browser`.
 - When the agent reports a newer STEM version at session start, you can let the `stem-update` skill bring your project up to date (your approval is required).
 - When a milestone has no tasks left, the agent proposes the next ones; you decide.
 - When the context gets large, the agent saves the state. In the Claude desktop app it then starts the next session itself; where that is not possible, it gives you a ready prompt to paste into a new session. Optional: a status line can show the context usage in Claude Code (see its docs).

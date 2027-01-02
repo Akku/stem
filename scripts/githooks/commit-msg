@@ -2,12 +2,27 @@
 # Commit message convention (R-STATE-COHERENCE): the first line starts with "TASK-<n>: " (several: "TASK-1, TASK-2: ").
 # Allowed without a task: merge, revert, fixup/squash, "Release ..."/"Release: ...", "Shodan Housekeeping: ...", "Handoff ..."/"Handoff: ...", "Initial commit", "Set up ...",
 # "retro: ...", "Tron run: ...", "baseline: ..." (commits of an unattended Tron run).
+# "XS: <summary>" is a change without a task (AGENTS.md core rule 0): at most 5 added plus deleted lines in at most 2 files,
+# no binary file, not in a Tron run. The hook checks the size only, not that the user asked for it. An amend is measured
+# against the amended commit, so it sees only the added part.
 # Override only deliberately: git commit --no-verify
 first=$(grep -v -E '^(#|[[:space:]]*$)' "$1" | head -n 1)
 case "$first" in
   Merge\ *|Revert\ *|fixup!\ *|squash!\ *|amend!\ *|Release\ *|Release:\ *|Shodan\ Housekeeping:\ *|Handoff\ *|Handoff:\ *|retro:\ *|Tron\ run:\ *|baseline:\ *|Initial\ commit*|Set\ up\ *) exit 0 ;;
 esac
+case "$first" in
+  XS:\ ?*)
+    if [ -n "${STEM_TRON_RUN:-}" ]; then echo "commit-msg: no 'XS:' commits in a Tron run, commit under the task ID" >&2; exit 1; fi
+    if ! stat=$(git diff --cached --numstat --no-renames); then echo "commit-msg: cannot measure the 'XS:' change" >&2; exit 1; fi
+    size=$(printf '%s\n' "$stat" | awk -F'\t' 'NF>=3 {f++; if ($1=="-") b++; else l+=$1+$2} END {printf "%d %d %d", l, f, b}')
+    read -r lines files binary <<EOT
+$size
+EOT
+    if [ "$lines" -le 5 ] && [ "$files" -le 2 ] && [ "$binary" -eq 0 ]; then exit 0; fi
+    echo "commit-msg: too large for 'XS:' ($lines changed lines, $files files, $binary binary; limit 5 lines in 2 files, no binary): create a task and commit as 'TASK-<n>: <summary>'" >&2
+    exit 1 ;;
+esac
 if printf '%s\n' "$first" | grep -E -q '^TASK-[0-9]+(\.[0-9]+)?(, TASK-[0-9]+(\.[0-9]+)?)*: .+'; then exit 0; fi
 echo "commit-msg: first line must start with 'TASK-<n>: <summary>' (R-STATE-COHERENCE), got: $first" >&2
-echo "Allowed without a task: Merge *, Revert *, fixup!/squash!/amend! *, Release *, Shodan Housekeeping: *, Handoff *, Initial commit, Set up *; Tron mode only: retro: *, Tron run: *, baseline: *. Several tasks: 'TASK-1, TASK-2: <summary>'." >&2
+echo "Allowed without a task: Merge *, Revert *, fixup!/squash!/amend! *, Release *, Shodan Housekeeping: *, Handoff *, Initial commit, Set up *, XS * (small change the user asked for); Tron mode only: retro: *, Tron run: *, baseline: *. Several tasks: 'TASK-1, TASK-2: <summary>'." >&2
 exit 1

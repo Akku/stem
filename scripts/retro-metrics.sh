@@ -52,10 +52,11 @@ echo "lines added/deleted: ${add:-0} / ${del:-0} (deleted share $share %; high v
 echo "review/fix commits (message contains fix or review): $(git log --since="$sincefull" --oneline | grep -ciE 'fix|review')"
 # Handoff overhead and untracked work: handoff commits and commits without a task ID (TASK-n / task n), per repository.
 commit_stats() {  # $1 = repo path, $2 = label
-  local all hand notask
+  local all hand notask xs
   all=$(git -C "$1" log --since="$sincefull" --format=%s | wc -l | tr -d ' ')
   hand=$(git -C "$1" log --since="$sincefull" --format=%s | grep -ciE '^handoff|handoff update|; handoff' || true)
-  notask=$(git -C "$1" log --since="$sincefull" --format=%s | grep -vciE 'task[- ]?[0-9]' || true)
+  notask=$(git -C "$1" log --since="$sincefull" --format=%s | grep -v '^XS: ' | grep -vciE 'task[- ]?[0-9]' || true)
+  xs=$(git -C "$1" log --since="$sincefull" --format=%s | grep -c '^XS: ' || true)
   releases=$(git -C "$1" for-each-ref refs/tags --format='%(creatordate:format:%Y-%m-%d %H:%M)' | awk -v s="$sincefull" '$0 >= s' | wc -l | tr -d ' ')
   multi=0
   if [ -n "$py" ] && [ -f scripts/retro-multi-ids.py ]; then multi=$($py scripts/retro-multi-ids.py "$1" "$sincefull")   # TASK-481: one process instead of ~9 per commit subject
@@ -68,7 +69,7 @@ commit_stats() {  # $1 = repo path, $2 = label
   echo "$2: releases (tags) $releases, commits with several task IDs $multi"
   sync=$(git -C "$1" log --since="$sincefull" --format=%s | grep -ciE 'sync|update harness' || true)
   echo "$2: harness-product sync commits $sync ($([ "$all" -gt 0 ] && echo $((100*sync/all)) || echo 0) % of commits; high values mean changes exist twice)"
-  echo "$2: $all commits, $hand handoff, $notask without task ID ($([ "$all" -gt 0 ] && echo $((100*notask/all)) || echo 0) %), fix/review $(git -C "$1" log --since="$sincefull" --format=%s | grep -ciE 'fix|review' || true)"
+  echo "$2: $all commits, $hand handoff, $notask without task ID ($([ "$all" -gt 0 ] && echo $((100*notask/all)) || echo 0) %), fix/review $(git -C "$1" log --since="$sincefull" --format=%s | grep -ciE 'fix|review' || true), $xs XS"
   up=$(git -C "$1" rev-list --count '@{u}..HEAD' 2>/dev/null || echo 0)
   if [ "${up:-0}" -gt 0 ]; then oldest=$(git -C "$1" log '@{u}..HEAD' --format=%ct | tail -1); age=$(( ( $(date +%s) - oldest ) / 86400 )); echo "$2: waiting on user: $up commit(s) not pushed, oldest $age day(s)"; else echo "$2: waiting on user: no unpushed commits"; fi
 }
