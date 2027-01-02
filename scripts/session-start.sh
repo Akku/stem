@@ -151,7 +151,11 @@ if [ -d backlog/tasks ]; then
   # threshold: 8 + 1 per 50 Done tasks in total (a mature backlog needs fewer retros), doubled when the newest retro run recorded 0 adopted changes and 0 open signals (R-RETRO)
   thr="${RETRO_DUE_AFTER:-}"
   if [ -z "$thr" ]; then
-    thr=$((8 + $(grep -lE "$ST_DONE_RE" backlog/tasks/task-*.md 2>/dev/null | wc -l) / 50)); lj=$(ls docs/agent/retro-runs/*.json 2>/dev/null | sort | tail -1)
+    total=0; for f in backlog/tasks/task-*.md; do
+      grep -qE "$ST_DONE_RE" "$f" 2>/dev/null || continue
+      if is_xl "$f"; then total=$((total+3)); else total=$((total+1)); fi
+    done
+    thr=$((8 + total / 50)); lj=$(ls docs/agent/retro-runs/*.json 2>/dev/null | sort | tail -1)
     [ -n "$lj" ] && [ "$(python3 -c 'import json,sys; r=json.load(open(sys.argv[1])).get("result") or {}; print(int(r.get("adopted", 1) == 0 and r.get("open_signals", 1) == 0))' "$lj" 2>/dev/null)" = 1 ] && thr=$((thr * 2))
   fi
   if [ "$n" -ge "$thr" ]; then
