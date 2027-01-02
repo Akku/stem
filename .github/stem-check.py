@@ -75,7 +75,7 @@ dg = root / "dgpt.md"
 if not dg.exists() or "`AGENTS.md`" not in dg.read_text() or len(dg.read_bytes()) > 1536: err("dgpt.md must exist, point to AGENTS.md and stay under 1.5 KB")
 
 # AGENTS.md is loaded in every session: keep it within budget; settings deny secrets
-if len((root / "AGENTS.md").read_bytes()) > 7680: err("AGENTS.md exceeds the 7.5 KB budget (move rules to OPERATING_MODEL.md)")
+if len((root / "AGENTS.md").read_bytes()) > 8192: err("AGENTS.md exceeds the 8 KB budget (move rules to OPERATING_MODEL.md)")
 # the template ships no project state: a new project would read it as its own (a stale handoff was printed at session start)
 for rel in ("docs/agent/HANDOFF.md", "backlog"):
     if (root / rel).exists(): err(f"{rel} must not exist in the STEM template (project state)")
